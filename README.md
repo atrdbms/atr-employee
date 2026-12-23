@@ -39,6 +39,7 @@ If you change `Code.gs` later, use **Deploy → Manage deployments → Edit (pen
 This keeps the URL the same.
 
 ## Notes
+- `getDirectory` in `Code.gs` gives the ATR-DBMS app and the Live Tracker only name, designation, place of working and photo.
 - Keep the header names in row 1 of the sheet the same. New posts added to `categries` show up in the dropdowns automatically.
 - The M-STrIPES summary is cached for 6 hours. Use **Refresh data** to reload the employee data.
 - Privacy: the Employee data sheet is currently shared as "Anyone with the link can **edit**". After the data service is
