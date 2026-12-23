@@ -62,7 +62,7 @@
   /* ---------- filters ---------- */
   .filters{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:10px;align-items:end}
   .filters label,.form label{display:block;font-size:12px;font-weight:600;color:var(--ink-2);margin-bottom:3px}
-  select,input[type=text],input[type=tel],input[type=search]{width:100%;padding:7px 9px;border:1px solid #cbd3cf;border-radius:6px;background:#fff}
+  select,input[type=text],input[type=tel],input[type=date],input[type=search]{width:100%;padding:7px 9px;border:1px solid #cbd3cf;border-radius:6px;background:#fff}
   select:disabled,input:disabled{background:#f0f2f1;color:var(--muted)}
   .filteractions{display:flex;gap:8px;margin-top:12px;align-items:center;flex-wrap:wrap}
   .filteractions .count{margin-right:auto;color:var(--ink-2)}
@@ -159,6 +159,8 @@ const LEVELS = ['Designation','Place of working','Circle','District','Division',
 const FILTER_COLS = ['Designation','Place of working','District','Division','Range','Section','Beat','Basecamp','Scheme'];
 /* Columns not used for a category: hidden on the site, values already in the sheet are kept. */
 const HIDDEN_COLS = { 'Regular':['Scheme'] };
+/* Saved in the sheet as dd-mm-yyyy text. */
+const JOIN_COL = 'Date of joining present post';
 const PAGE_SIZE = 25;
 const CHART_COLOR = '#237a45';
 
@@ -278,6 +280,14 @@ function postingHtml(r,o){
   return `${esc(o.range)}${o.division?' · '+esc(o.division):''} <span class="muted" style="font-size:12px">${esc(monthLabel(o.month))}</span>`
     + (moved?` <span class="pill" style="background:#fff3cc;color:#7a5a00" title="${esc(o.prev?'Earlier: '+o.prev:'')}">⚠ differs from database</span>`:'');
 }
+/* "05-06-2024", "5/6/2024" or "2024-06-05" -> "2024-06-05"; anything else -> '' */
+function toIsoDate(v){
+  v=String(v||'').trim();
+  if(/^\d{4}-\d{2}-\d{2}$/.test(v)) return v;
+  const m=v.match(/^(\d{1,2})[-\/.](\d{1,2})[-\/.](\d{4})$/);
+  return m?`${m[3]}-${m[2].padStart(2,'0')}-${m[1].padStart(2,'0')}`:'';
+}
+function todayIso(){ const d=new Date(); return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`; }
 function fmtDate(iso){ if(!iso) return ''; const [y,m,d]=iso.split('-'); return `${d}-${m}-${y}`; }
 
 function categories(){
@@ -543,7 +553,8 @@ function renderRecords(){
   updateCount(rows.length);
   const cols=visibleHeaders();
   const {col,dir}=S.sort;
-  rows=[...rows].sort((a,b)=>String(a[col]??'').localeCompare(String(b[col]??''),undefined,{numeric:true})*dir);
+  const sortVal=r=>col===JOIN_COL?toIsoDate(r[col]):String(r[col]??'');
+  rows=[...rows].sort((a,b)=>sortVal(a).localeCompare(sortVal(b),undefined,{numeric:true})*dir);
   const pages=Math.max(1,Math.ceil(rows.length/PAGE_SIZE)); if(S.page>pages) S.page=pages;
   const pageRows=rows.slice((S.page-1)*PAGE_SIZE,S.page*PAGE_SIZE);
   const el=document.getElementById('tabcontent');
@@ -657,6 +668,7 @@ function renderForm(){
           ${text('Mobile No','tel',{attrs:'inputmode="numeric" maxlength="10" placeholder="10-digit mobile"'})}
           ${text('Scheme','text',{attrs:'maxlength="80"'})}
           ${text('EPF No','text',{attrs:'maxlength="40"'})}
+          ${has(JOIN_COL)?`<div><label>${esc(JOIN_COL)}</label><input type="date" name="${esc(JOIN_COL)}" value="${esc(toIsoDate(e[JOIN_COL]))}" min="1950-01-01" max="${todayIso()}"><div class="err" data-err="${esc(JOIN_COL)}"></div></div>`:''}
           ${has('Photo')?`<div class="full" style="display:flex;gap:14px;align-items:center">
               <img id="photoprev" class="photoprev" src="${esc(e['Photo']||'')}" alt="" ${e['Photo']?'':'style="display:none"'}>
               <div><label>Photo</label>
@@ -786,6 +798,13 @@ async function submitForm(){
   if(!rec['Designation']) errs['Designation']='Select a designation';
   if(S.data.headers.includes('Place of working') && !rec['Place of working']) errs['Place of working']='Select place of working';
   if(rec['Mobile No'] && !/^[6-9]\d{9}$/.test(rec['Mobile No'])) errs['Mobile No']='Enter a valid 10-digit mobile number';
+  const joinInput=f.querySelector(`[name="${JOIN_COL}"]`);
+  if(joinInput){
+    const iso=rec[JOIN_COL];
+    if(joinInput.validity.badInput || (iso && (iso<'1950-01-01' || iso>todayIso()))) errs[JOIN_COL]='Enter a valid date, not later than today';
+    const old=S.editing?S.editing[JOIN_COL]:'';
+    rec[JOIN_COL]=iso?fmtDate(iso):(old && !toIsoDate(old)?old:'');   // keep sheet text the date box could not show
+  }
   const dup=rec['Employee ID'] && S.data.employees.find(r=>r['Employee ID']===rec['Employee ID'] && (!S.editing||r._row!==S.editing._row));
   if(dup) errs['Employee ID']=`Already used by ${dup['Name']}`;
   if(Object.keys(errs).length){ Object.entries(errs).forEach(([k,v])=>{ const el=document.querySelector(`[data-err="${k}"]`); if(el) el.textContent=v; }); toast('Please correct the highlighted fields',true); return; }

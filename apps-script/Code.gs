@@ -20,8 +20,8 @@ const PHOTO_FOLDER_NAME = 'ATR Employee Photos';
 // Leave '' for no passcode. Everyone using the website must then type this passcode once.
 const PASSCODE = '';
 
-// Columns that must be stored as text (keeps leading zeros in mobile / EPF numbers).
-const TEXT_COLUMNS = ['Mobile No', 'EPF No', 'Employee ID'];
+// Columns that must be stored as text (keeps leading zeros in mobile / EPF numbers, and dates as dd-mm-yyyy).
+const TEXT_COLUMNS = ['Mobile No', 'EPF No', 'Employee ID', 'Date of joining present post'];
 
 /* ------------------------------------------------------------------ */
 /* Entry points                                                         */
