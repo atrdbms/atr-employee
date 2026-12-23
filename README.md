@@ -15,6 +15,7 @@ reading and writing, and it also summarises the M-STrIPES "Patrol details" sheet
    in M-STrIPES but are not yet in the employee database, each with an **Add** button.
 4. **Employee Records**: the same columns as the `employee data` tab, plus an M-STrIPES column. You can filter by
    Designation, Place of working, District, Division, Range, Section, Beat, Basecamp, Scheme and M-STrIPES link, and search.
+   Scheme is not used for Regular employees, so it is shown only for the other categories.
    You can also edit, delete, export to Excel (CSV), export an M-STrIPES staff list, and print.
 5. **Add Employee**: the dropdowns come from the `categries` tab. Typing a name suggests M-STrIPES officers and fills
    in the Designation and Range. A photo is saved to Google Drive, and the row is written to the sheet with the next ID No.

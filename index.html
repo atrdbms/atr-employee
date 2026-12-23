@@ -157,6 +157,8 @@
    ================================================================ */
 const LEVELS = ['Designation','Place of working','Circle','District','Division','Range','Section','Beat','Basecamp'];
 const FILTER_COLS = ['Designation','Place of working','District','Division','Range','Section','Beat','Basecamp','Scheme'];
+/* Columns not used for a category: hidden on the site, values already in the sheet are kept. */
+const HIDDEN_COLS = { 'Regular':['Scheme'] };
 const PAGE_SIZE = 25;
 const CHART_COLOR = '#237a45';
 
@@ -285,6 +287,8 @@ function categories(){
   return uniq([...fromMaster,...fromData]).sort((a,b)=>(order.indexOf(a)+1||99)-(order.indexOf(b)+1||99));
 }
 const catEmployees = () => S.data.employees.filter(r=>r['Category']===S.cat);
+const isHidden = (c,cat=S.cat) => (HIDDEN_COLS[cat]||[]).includes(c);
+const visibleHeaders = cat => S.data.headers.filter(c=>!isHidden(c,cat));
 const catMaster = () => S.data.master.filter(r=>r['Category']===S.cat);
 
 /* ================================================================
@@ -386,7 +390,7 @@ function filteredRows(exceptCol){
   });
 }
 function renderFilters(){
-  const cols=FILTER_COLS.filter(c=>S.data.headers.includes(c));
+  const cols=FILTER_COLS.filter(c=>visibleHeaders().includes(c));
   const body=document.getElementById('tabbody');
   body.innerHTML = `<div class="card noprint" id="filtercard"><div class="filters">
       ${cols.map(c=>{
@@ -537,7 +541,7 @@ function postsReport(rows,master){
 function renderRecords(){
   let rows=filteredRows();
   updateCount(rows.length);
-  const cols=S.data.headers;
+  const cols=visibleHeaders();
   const {col,dir}=S.sort;
   rows=[...rows].sort((a,b)=>String(a[col]??'').localeCompare(String(b[col]??''),undefined,{numeric:true})*dir);
   const pages=Math.max(1,Math.ceil(rows.length/PAGE_SIZE)); if(S.page>pages) S.page=pages;
@@ -564,7 +568,7 @@ function empReport(row){
   const r=S.data.employees.find(x=>x._row===row); if(!r) return;
   const o=mLink(r);
   const skip=['Photo'];
-  const rowsHtml=S.data.headers.filter(c=>!skip.includes(c)).map(c=>`<tr><th>${esc(c)}</th><td>${esc(r[c])||'–'}</td></tr>`).join('');
+  const rowsHtml=visibleHeaders(r['Category']).filter(c=>!skip.includes(c)).map(c=>`<tr><th>${esc(c)}</th><td>${esc(r[c])||'–'}</td></tr>`).join('');
   const m=o?`<h2>M-STrIPES patrol summary</h2><table>
       <tr><th>Name in M-STrIPES</th><td>${esc(o.name)} (${esc(o.desig)})</td></tr>
       <tr><th>Latest posting</th><td>${esc(o.range)}${o.division?', '+esc(o.division)+' Division':''}${o.month?' ('+esc(monthLabel(o.month))+')':''}</td></tr>
@@ -621,7 +625,7 @@ function stamp(){ return new Date().toISOString().slice(0,10); }
 function exportCSV(){
   const rows=filteredRows().map(r=>{ const o=mLink(r); return Object.assign({},r,{ 'M-STrIPES patrols':o?o.patrols:'', 'M-STrIPES days':o?o.days:'', 'M-STrIPES km':o?o.km:'', 'M-STrIPES last patrol':o?fmtDate(o.last):'' }); });
   const extra=M.status==='ok'?['M-STrIPES patrols','M-STrIPES days','M-STrIPES km','M-STrIPES last patrol']:[];
-  download(`ATR_${S.cat}_employees_${stamp()}.csv`,rows,S.data.headers.filter(h=>h!=='Photo').concat(extra));
+  download(`ATR_${S.cat}_employees_${stamp()}.csv`,rows,visibleHeaders().filter(h=>h!=='Photo').concat(extra));
 }
 function exportMstripes(){
   const cols=['Name','Designation','Mobile No','Division','Range','Section','Beat','Employee ID'].filter(c=>S.data.headers.includes(c));
@@ -637,7 +641,7 @@ function renderForm(){
   const isEdit=!!S.editing;
   S.prefill=null;
   formPhoto=null;
-  const has=c=>S.data.headers.includes(c);
+  const has=c=>visibleHeaders().includes(c);
   const text=(c,type,extra)=>has(c)?`<div><label class="${extra&&extra.req?'req':''}">${esc(c)}</label><input type="${type||'text'}" name="${esc(c)}" value="${esc(e[c])}" ${extra&&extra.attrs||''}><div class="err" data-err="${esc(c)}"></div></div>`:'';
   document.getElementById('tabbody').innerHTML = `
     <form class="card" id="empform" onsubmit="return false">
@@ -785,7 +789,8 @@ async function submitForm(){
   const dup=rec['Employee ID'] && S.data.employees.find(r=>r['Employee ID']===rec['Employee ID'] && (!S.editing||r._row!==S.editing._row));
   if(dup) errs['Employee ID']=`Already used by ${dup['Name']}`;
   if(Object.keys(errs).length){ Object.entries(errs).forEach(([k,v])=>{ const el=document.querySelector(`[data-err="${k}"]`); if(el) el.textContent=v; }); toast('Please correct the highlighted fields',true); return; }
-  if(S.editing){ rec._row=S.editing._row; rec['ID No']=S.editing['ID No']; rec['Photo']=S.editing['Photo']||''; }
+  if(S.editing){ rec._row=S.editing._row; rec['ID No']=S.editing['ID No']; rec['Photo']=S.editing['Photo']||'';
+    S.data.headers.filter(c=>isHidden(c)).forEach(c=>rec[c]=S.editing[c]||''); }
   if(formPhoto) rec._photoData=formPhoto;
   const btn=document.getElementById('savebtn'); btn.disabled=true; btn.textContent='Saving…';
   try{
