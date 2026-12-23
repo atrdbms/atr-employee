@@ -121,7 +121,7 @@ function getAppData_() {
 
 /**
  * Read-only staff list for the ATR-DBMS app (first login) and the Employee Live Tracker.
- * Only name, designation, place of working and photo: never mobile, EPF or other details.
+ * Only name, designation, category (Regular / Outsourcing), place of working and photo: never mobile, EPF or other details.
  * "posts" is the list of designations and places from the categries tab.
  */
 function getDirectory_() {
@@ -133,7 +133,7 @@ function getDirectory_() {
   return {
     employees: readTable_(ss.getSheetByName(DATA_SHEET)).rows.filter(function (r) { return r['Name']; }).map(function (r) {
       const o = place(r);
-      o.id = r['ID No'] || ''; o.name = r['Name']; o.photo = r['Photo'] || '';
+      o.id = r['ID No'] || ''; o.name = r['Name']; o.photo = r['Photo'] || ''; o.category = r['Category'] || '';
       return o;
     }),
     posts: readTable_(ss.getSheetByName(MASTER_SHEET)).rows.map(place)
