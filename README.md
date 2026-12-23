@@ -31,7 +31,8 @@ reading and writing, and it also summarises the M-STrIPES "Patrol details" sheet
 1. Sign in to Google with an account that can **edit** the Employee data sheet and **view** the M-STrIPES
    "Petrol details" sheet. Open https://script.google.com and click **New project**. Name it "ATR Employee Database".
 2. Delete what is in `Code.gs` and paste in the contents of **`apps-script/Code.gs`** from the repository.
-   *(Optional)* To protect staff mobile and EPF numbers, type a passcode between the quotes in `const PASSCODE = '';`.
+   To protect staff mobile and EPF numbers, open **Project Settings → Script properties**, add a property named
+   `PASSCODE`, type the passcode as its value and save. Never write the passcode in `Code.gs`: this repository is public.
 3. Click **Save**, then **Deploy → New deployment**. Click the gear icon and choose **Web app**.
    - Execute as: **Me**
    - Who has access: **Anyone** (this is needed for the GitHub page to reach it)
@@ -46,8 +47,13 @@ This keeps the URL the same.
 
 ## Notes
 - `getDirectory` in `Code.gs` gives the ATR-DBMS app and the Live Tracker only name, designation, place of working and photo.
+  It works without the passcode; every other action needs it.
+- To change the passcode, change the value of `PASSCODE` in the script properties. It works at once, with no new
+  deployment, and every device is asked for the new passcode.
+- Every old deployment of the script must also run the current version, or be archived. Otherwise its address still
+  gives the data without a passcode.
 - Keep the header names in row 1 of the sheet the same. New posts added to `categries` show up in the dropdowns automatically.
 - The M-STrIPES summary is cached for 6 hours. Use **Refresh data** to reload the employee data.
 - Privacy: the Employee data sheet is currently shared as "Anyone with the link can **edit**". After the data service is
   deployed, you can set the sheet to **Restricted**. The website keeps working because the service runs as your account.
-  With "Who has access: Anyone", anyone who has the service URL can read the data unless you set a PASSCODE.
+  With "Who has access: Anyone", anyone who has the service URL can read the data unless the `PASSCODE` property is set.
