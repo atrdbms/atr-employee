@@ -19,6 +19,7 @@ reading and writing, and it also summarises the M-STrIPES "Patrol details" sheet
    You can also edit, delete, export to Excel (CSV), export an M-STrIPES staff list, and print.
 5. **Add Employee**: the dropdowns come from the `categries` tab. Typing a name suggests M-STrIPES officers and fills
    in the Designation and Range. A photo is saved to Google Drive, and the row is written to the sheet with the next ID No.
+   **Date of joining present post** is available for every category and is saved as dd-mm-yyyy.
 
 ## One-time step: deploy the data service (about 5 minutes)
 1. Sign in to Google with an account that can **edit** the Employee data sheet and **view** the M-STrIPES
