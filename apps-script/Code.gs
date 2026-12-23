@@ -57,6 +57,7 @@ function handle_(action, args, key) {
       case 'ping': return { ok: true };
       case 'getAppData': return { ok: true, data: getAppData_() };
       case 'saveEmployee': return { ok: true, data: saveEmployee_(args[0]) };
+      case 'saveEmployees': return { ok: true, data: saveEmployees_(args[0]) };
       case 'deleteEmployee': return { ok: true, data: deleteEmployee_(args[0], args[1]) };
       case 'getMstripes': return { ok: true, data: getMstripes_(args[0] === true) };
       default: return { error: 'Unknown action' };
@@ -163,6 +164,39 @@ function saveEmployee_(rec) {
       if (TEXT_COLUMNS.indexOf(h) >= 0) sheet.getRange(rowNum, i + 1).setNumberFormat('@');
     });
     sheet.getRange(rowNum, 1, 1, headers.length).setValues([row]);
+    SpreadsheetApp.flush();
+  } finally {
+    lock.releaseLock();
+  }
+  return getAppData_();
+}
+
+/** Add many employees in one write (website import, already checked for duplicates). Returns fresh app data. */
+function saveEmployees_(recs) {
+  if (!recs || !recs.length) throw new Error('No employees to add');
+  if (recs.some(function (r) { return !r || !r['Name']; })) throw new Error('Name is required');
+  const lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    const sheet = ss_().getSheetByName(DATA_SHEET);
+    const headers = sheet.getRange(1, 1, 1, sheet.getLastColumn()).getValues()[0].map(cell_);
+    const idCol = headers.indexOf('ID No');
+    const last = sheet.getLastRow();
+    const ids = idCol >= 0 && last > 1 ? sheet.getRange(2, idCol + 1, last - 1, 1).getValues() : [];
+    let max = ids.reduce(function (m, r) { return Math.max(m, Number(r[0]) || 0); }, 0);
+    const rows = recs.map(function (rec) {
+      max++;
+      return headers.map(function (h) {
+        if (h === 'ID No') return String(max);
+        return h && rec[h] !== undefined && rec[h] !== null ? String(rec[h]).trim() : '';
+      });
+    });
+    const need = last + rows.length - sheet.getMaxRows();
+    if (need > 0) sheet.insertRowsAfter(sheet.getMaxRows(), need);
+    headers.forEach(function (h, i) {
+      if (TEXT_COLUMNS.indexOf(h) >= 0) sheet.getRange(last + 1, i + 1, rows.length, 1).setNumberFormat('@');
+    });
+    sheet.getRange(last + 1, 1, rows.length, headers.length).setValues(rows);
     SpreadsheetApp.flush();
   } finally {
     lock.releaseLock();

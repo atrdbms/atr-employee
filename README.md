@@ -20,6 +20,12 @@ reading and writing, and it also summarises the M-STrIPES "Patrol details" sheet
 5. **Add Employee**: the dropdowns come from the `categries` tab. Typing a name suggests M-STrIPES officers and fills
    in the Designation and Range. A photo is saved to Google Drive, and the row is written to the sheet with the next ID No.
    **Date of joining present post** is available for every category and is saved as dd-mm-yyyy.
+   A new employee who is already saved is refused, and the matching record is shown.
+6. **Import / Export**: download a blank Excel format or all records, and add many employees from an .xlsx or CSV file.
+   The file is checked before anything is saved. Duplicates (same Employee ID, EPF No or Mobile No, or the same name and
+   designation with nothing to tell the two apart) are listed with the record they match and are not added. Rows with a
+   missing or unknown post, a wrong mobile number or a wrong date are listed for correction.
+   Rows are saved 50 at a time once the current `Code.gs` is deployed; with an older deployment they are saved one by one.
 
 ## One-time step: deploy the data service (about 5 minutes)
 1. Sign in to Google with an account that can **edit** the Employee data sheet and **view** the M-STrIPES
