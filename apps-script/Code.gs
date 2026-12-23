@@ -16,9 +16,13 @@ const MASTER_SHEET = 'categries';
 const MSTRIPES_SHEET_ID = '1TYnTFCx0BiQYlaupeiTu2tK5TpNIPA4FTTgSgzCbVHA'; // M-STrIPES "Petrol details"
 const PHOTO_FOLDER_NAME = 'ATR Employee Photos';
 
-// Optional: set a passcode to protect the data (staff mobile/EPF numbers).
-// Leave '' for no passcode. Everyone using the website must then type this passcode once.
-const PASSCODE = '';
+// Passcode that protects the data (staff mobile/EPF numbers). Never write it in this file, which is public:
+// Project Settings (gear) > Script properties > add PASSCODE with the passcode as its value.
+// It works at once, without a new deployment. No property = no passcode.
+const PASSCODE = String(PropertiesService.getScriptProperties().getProperty('PASSCODE') || '').trim();
+
+// Open without the passcode: name, designation and place only, for the ATR-DBMS app login and the Live Tracker.
+const OPEN_ACTIONS = ['getDirectory'];
 
 // Columns that must be stored as text (keeps leading zeros in mobile / EPF numbers, and dates as dd-mm-yyyy).
 const TEXT_COLUMNS = ['Mobile No', 'EPF No', 'Employee ID', 'Date of joining present post'];
@@ -52,7 +56,7 @@ function apiCall(action, args, key) {
 
 function handle_(action, args, key) {
   try {
-    if (PASSCODE && String(key || '') !== PASSCODE) return { error: 'AUTH', message: 'Passcode required' };
+    if (PASSCODE && OPEN_ACTIONS.indexOf(action) < 0 && String(key || '').trim() !== PASSCODE) return { error: 'AUTH', message: 'Passcode required' };
     switch (action) {
       case 'ping': return { ok: true };
       case 'getAppData': return { ok: true, data: getAppData_() };
