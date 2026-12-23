@@ -264,6 +264,14 @@ async function loadMstripes(force){
   stampHeader();
   if(S.cat && S.tab!=='form') render(); else if(S.cat && S.tab==='form') attachNameList();
 }
+/* The sheet keeps the office type ("Range office"). Records show the exact place, worded as in M-STrIPES. */
+function exactPlace(r){
+  if(r['Basecamp']) return r['Basecamp']+' Base Camp';
+  if(r['Beat']) return r['Beat']+' Beat';
+  if(r['Section']) return r['Section']+' Section';
+  if(r['Range'] && /^range office$/i.test(r['Place of working']||'')) return r['Range']+' Range';
+  return r['Place of working']||'';
+}
 function mLink(r){
   if(M.status!=='ok') return null;
   const n=normName(r['Name']); if(!n) return null;
@@ -581,7 +589,7 @@ function empReport(row){
   const r=S.data.employees.find(x=>x._row===row); if(!r) return;
   const o=mLink(r);
   const skip=['Photo'];
-  const rowsHtml=visibleHeaders(r['Category']).filter(c=>!skip.includes(c)).map(c=>`<tr><th>${esc(c)}</th><td>${esc(r[c])||'–'}</td></tr>`).join('');
+  const rowsHtml=visibleHeaders(r['Category']).filter(c=>!skip.includes(c)).map(c=>`<tr><th>${esc(c)}</th><td>${esc(c==='Place of working'?exactPlace(r):r[c])||'–'}</td></tr>`).join('');
   const m=o?`<h2>M-STrIPES patrol summary</h2><table>
       <tr><th>Name in M-STrIPES</th><td>${esc(o.name)} (${esc(o.desig)})</td></tr>
       <tr><th>Latest posting</th><td>${esc(o.range)}${o.division?', '+esc(o.division)+' Division':''}${o.month?' ('+esc(monthLabel(o.month))+')':''}</td></tr>
@@ -614,6 +622,7 @@ function empReport(row){
 }
 function cellHtml(c,r){
   const v=r[c];
+  if(c==='Place of working') return esc(exactPlace(r));
   if(c==='Photo') return v?`<a href="${esc(v)}" target="_blank"><img class="ph" src="${esc(v)}" alt="" loading="lazy"></a>`:`<span class="noph">${esc((r['Name']||'?').charAt(0).toUpperCase())}</span>`;
   if(c==='Mobile No' && v) return `<a href="tel:${esc(v)}">${esc(v)}</a>`;
   return esc(v);
