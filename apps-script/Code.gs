@@ -56,6 +56,7 @@ function handle_(action, args, key) {
     switch (action) {
       case 'ping': return { ok: true };
       case 'getAppData': return { ok: true, data: getAppData_() };
+      case 'getDirectory': return { ok: true, data: getDirectory_() };
       case 'saveEmployee': return { ok: true, data: saveEmployee_(args[0]) };
       case 'saveEmployees': return { ok: true, data: saveEmployees_(args[0]) };
       case 'deleteEmployee': return { ok: true, data: deleteEmployee_(args[0], args[1]) };
@@ -111,6 +112,27 @@ function getAppData_() {
     master: master.rows,
     loadedAt: Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'dd-MM-yyyy HH:mm'),
     sheetUrl: ss.getUrl()
+  };
+}
+
+/**
+ * Read-only staff list for the ATR-DBMS app (first login) and the Employee Live Tracker.
+ * Only name, designation, place of working and photo: never mobile, EPF or other details.
+ * "posts" is the list of designations and places from the categries tab.
+ */
+function getDirectory_() {
+  const ss = ss_();
+  const place = function (r) {
+    return { desig: r['Designation'] || '', place: r['Place of working'] || '', division: r['Division'] || '', range: r['Range'] || '',
+             section: r['Section'] || '', beat: r['Beat'] || '', basecamp: r['Basecamp'] || '' };
+  };
+  return {
+    employees: readTable_(ss.getSheetByName(DATA_SHEET)).rows.filter(function (r) { return r['Name']; }).map(function (r) {
+      const o = place(r);
+      o.id = r['ID No'] || ''; o.name = r['Name']; o.photo = r['Photo'] || '';
+      return o;
+    }),
+    posts: readTable_(ss.getSheetByName(MASTER_SHEET)).rows.map(place)
   };
 }
 
