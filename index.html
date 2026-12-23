@@ -198,7 +198,15 @@ const S = { data:null, cat:null, tab:'dashboard', filters:{}, search:'', page:1,
 
 function esc(s){ return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
 function uniq(a){ return [...new Set(a.filter(v=>v!==''&&v!=null))].sort((x,y)=>String(x).localeCompare(String(y),undefined,{numeric:true})); }
-function countBy(rows,col){ const m={}; rows.forEach(r=>{ const k=r[col]||'(Not applicable)'; m[k]=(m[k]||0)+1; }); return m; }
+/* Staff posted above a level have no value there: report them under their office
+   (e.g. Circle office staff have no Division) instead of "(Not applicable)". */
+const OFFICES_ABOVE = { 'Division':['Circle office','District office'], 'Range':['Circle office','District office','Division office'] };
+function groupLabel(r,col){
+  if(r[col]) return r[col];
+  const place=String(r['Place of working']||'').trim().toLowerCase();
+  return (OFFICES_ABOVE[col]||[]).find(o=>o.toLowerCase()===place) || '(Not applicable)';
+}
+function countBy(rows,col){ const m={}; rows.forEach(r=>{ const k=groupLabel(r,col); m[k]=(m[k]||0)+1; }); return m; }
 function toast(msg,bad){ const t=document.createElement('div'); t.className='toast'+(bad?' bad':''); t.textContent=msg; document.body.appendChild(t); setTimeout(()=>t.remove(),3200); }
 function confirmBox(title,text,okLabel){
   return new Promise(res=>{
@@ -494,8 +502,9 @@ function barChart(id,counts,horizontal){
       scales:{[horizontal?'x':'y']:{beginAtZero:true,ticks:{precision:0,color:'#4a5450'},grid:{color:'#edf0ee'}},[horizontal?'y':'x']:{ticks:{color:'#4a5450',autoSkip:false},grid:{display:false}}}}}));
 }
 function matrix(rows,rowCol,colCol){
-  const rs=uniq(rows.map(r=>r[rowCol]||'(Not applicable)')), cs=uniq(rows.map(r=>r[colCol]||'(Not applicable)'));
-  const m={}; rows.forEach(r=>{ const a=r[rowCol]||'(Not applicable)', b=r[colCol]||'(Not applicable)'; m[a+'|'+b]=(m[a+'|'+b]||0)+1; });
+  const rs=uniq(rows.map(r=>groupLabel(r,rowCol))), all=uniq(rows.map(r=>groupLabel(r,colCol)));
+  const offices=(OFFICES_ABOVE[colCol]||[]).filter(o=>all.includes(o)), cs=[...offices,...all.filter(c=>!offices.includes(c))];   // offices first
+  const m={}; rows.forEach(r=>{ const a=groupLabel(r,rowCol), b=groupLabel(r,colCol); m[a+'|'+b]=(m[a+'|'+b]||0)+1; });
   const colTot=cs.map(c=>rs.reduce((s,r)=>s+(m[r+'|'+c]||0),0));
   return `<div class="tablewrap"><table><thead><tr><th>${esc(rowCol)}</th>${cs.map(c=>`<th class="num">${esc(c)}</th>`).join('')}<th class="num">Total</th></tr></thead><tbody>
     ${rs.map(r=>{ const vals=cs.map(c=>m[r+'|'+c]||0); return `<tr><td>${esc(r)}</td>${vals.map(v=>`<td class="num">${v||'<span class="muted">–</span>'}</td>`).join('')}<td class="num"><b>${vals.reduce((a,b)=>a+b,0)}</b></td></tr>`; }).join('')}
