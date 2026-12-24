@@ -111,6 +111,9 @@
   .dialog{background:#fff;border-radius:12px;padding:22px;max-width:420px;width:90%}
   .dialog h3{margin:0 0 8px}
   .dialog .acts{display:flex;gap:8px;justify-content:flex-end;margin-top:18px}
+  .delrec{max-height:46vh;overflow:auto;margin-top:12px;border:1px solid var(--line);border-radius:8px}
+  .delrec table{width:100%;border-collapse:collapse;font-size:13px}
+  .delrec th,.delrec td{text-align:left;padding:6px 10px;border-bottom:1px solid var(--line);white-space:normal;overflow-wrap:anywhere}
   .toast{position:fixed;bottom:22px;left:50%;transform:translateX(-50%);background:var(--green-900);color:#fff;padding:10px 18px;border-radius:8px;z-index:60;box-shadow:0 4px 14px rgba(0,0,0,.2)}
   .toast.bad{background:var(--danger)}
   .loading{display:flex;flex-direction:column;align-items:center;gap:12px;padding:80px;color:var(--ink-2)}
@@ -174,16 +177,17 @@ const CHART_COLOR = '#237a45';
 const API_URL = 'https://script.google.com/macros/s/AKfycbw3xHR9jK7GEPl8d8IukYI5m5ASLoobvt5cJjzC7c4z8kGtw1INGqSK2eGsr4KZs9kMug/exec';
 
 function passKey(){ try{ return localStorage.getItem('atr_emp_key')||''; }catch(e){ return ''; } }
-async function api(fn, ...args){
+function api(fn, ...args){ return apiWithKey(passKey(), fn, ...args); }
+async function apiWithKey(key, fn, ...args){
   if (window.MOCK_API) return window.MOCK_API[fn](...args);
   let res;
   if (API_URL) {
     const r = await fetch(API_URL, { method:'POST', headers:{'Content-Type':'text/plain;charset=utf-8'},
-                                     body: JSON.stringify({ action:fn, args, key:passKey() }) });
+                                     body: JSON.stringify({ action:fn, args, key }) });
     if (!r.ok) throw new Error('Server error ' + r.status);
     res = await r.json();
   } else if (window.google && google.script && google.script.run) {
-    res = await new Promise((ok,no)=>google.script.run.withSuccessHandler(ok).withFailureHandler(no).apiCall(fn,args,passKey()));
+    res = await new Promise((ok,no)=>google.script.run.withSuccessHandler(ok).withFailureHandler(no).apiCall(fn,args,key));
   } else {
     throw new Error('SETUP');
   }
@@ -209,14 +213,6 @@ function groupLabel(r,col){
 }
 function countBy(rows,col){ const m={}; rows.forEach(r=>{ const k=groupLabel(r,col); m[k]=(m[k]||0)+1; }); return m; }
 function toast(msg,bad){ const t=document.createElement('div'); t.className='toast'+(bad?' bad':''); t.textContent=msg; document.body.appendChild(t); setTimeout(()=>t.remove(),3200); }
-function confirmBox(title,text,okLabel){
-  return new Promise(res=>{
-    const o=document.createElement('div'); o.className='overlay';
-    o.innerHTML=`<div class="dialog"><h3>${esc(title)}</h3><div>${esc(text)}</div><div class="acts"><button class="btn ghost" data-a="0">Cancel</button><button class="btn" style="background:var(--danger);border-color:var(--danger)" data-a="1">${esc(okLabel)}</button></div></div>`;
-    o.onclick=e=>{ const a=e.target.dataset.a; if(a!==undefined){ o.remove(); res(a==='1'); } };
-    document.body.appendChild(o);
-  });
-}
 
 async function reload(){
   try{
@@ -641,8 +637,54 @@ function sortBy(c){ S.sort = S.sort.col===c?{col:c,dir:-S.sort.dir}:{col:c,dir:1
 function editRow(row){ S.editing=S.data.employees.find(r=>r._row===row); S.tab='form'; render(); }
 async function delRow(row){
   const r=S.data.employees.find(x=>x._row===row); if(!r) return;
-  if(!await confirmBox('Delete employee?',`${r['Name']} (${r['Designation']}) will be removed from the Google Sheet.`,'Delete')) return;
-  try{ S.data=await api('deleteEmployee',row,r['ID No']); toast('Employee deleted'); render(); }catch(e){ toast(e.message||String(e),true); }
+  if(!await deleteStep1(r)) return;
+  const data=await deleteStep2(r); if(!data) return;
+  S.data=data; toast('Employee deleted'); render();
+}
+/* Delete step 1: show the whole record, so a wrong row is noticed. */
+function deleteStep1(r){
+  return new Promise(res=>{
+    const rows=S.data.headers.filter(h=>h!=='Photo' && r[h]).map(h=>`<tr><th>${esc(h)}</th><td>${esc(r[h])}</td></tr>`).join('');
+    const o=document.createElement('div'); o.className='overlay';
+    o.innerHTML=`<div class="dialog" role="dialog" aria-modal="true"><div class="muted">Step 1 of 2</div><h3>Delete this employee?</h3>
+      <div>Check that this is the right record. It will be removed from the Google Sheet.</div>
+      <div class="delrec"><table>${rows}</table></div>
+      <div class="acts"><button class="btn ghost" data-a="0">Cancel</button><button class="btn" data-a="1">Continue</button></div></div>`;
+    o.onclick=e=>{ const a=e.target.dataset.a; if(a!==undefined){ o.remove(); res(a==='1'); } };
+    document.body.appendChild(o);
+    o.querySelector('[data-a="0"]').focus();
+  });
+}
+/* Delete step 2: the passcode is typed again every time. The typed value goes with the delete request and the
+   data service checks it, so the passcode remembered by the browser is never used here.
+   Gives the fresh data after deleting, or null when cancelled. */
+function deleteStep2(r){
+  return new Promise(res=>{
+    const o=document.createElement('div'); o.className='overlay';
+    o.innerHTML=`<div class="dialog" role="dialog" aria-modal="true"><div class="muted">Step 2 of 2</div><h3>Enter the passcode to delete</h3>
+      <div><b>${esc(r['Name'])}</b> (${esc(r['Designation'])}) will be deleted. This cannot be undone from this website.</div>
+      <input type="password" autocomplete="new-password" placeholder="Database passcode" aria-label="Database passcode" style="margin-top:12px;width:100%;padding:10px;font-size:15px;border:1px solid var(--line);border-radius:8px">
+      <div class="err" role="alert"></div>
+      <div class="acts"><button class="btn ghost" data-a="0">Cancel</button><button class="btn" style="background:var(--danger);border-color:var(--danger)" data-a="1">Delete</button></div></div>`;
+    const inp=o.querySelector('input'), err=o.querySelector('.err'), no=o.querySelector('[data-a="0"]'), yes=o.querySelector('[data-a="1"]');
+    const close=v=>{ o.remove(); res(v); };
+    const busy=b=>{ inp.disabled=no.disabled=yes.disabled=b; yes.textContent=b?'Deleting…':'Delete'; };
+    const go=async()=>{
+      if(yes.disabled) return;
+      const key=inp.value.trim(); err.textContent='';
+      if(!key){ err.textContent='Type the passcode.'; inp.focus(); return; }
+      busy(true);
+      try{ close(await apiWithKey(key,'deleteEmployee',r._row,r['ID No'])); }
+      catch(e){
+        const m=e.message||String(e);
+        busy(false); inp.value='';
+        err.textContent = m==='AUTH' ? 'Wrong passcode. The record was not deleted.' : `Could not confirm the delete: ${m}. Press Cancel and refresh the data to check the record.`;
+        inp.focus();
+      }
+    };
+    no.onclick=()=>close(null); yes.onclick=go; inp.onkeydown=e=>{ if(e.key==='Enter') go(); };
+    document.body.appendChild(o); inp.focus();
+  });
 }
 
 /* ================================================================
