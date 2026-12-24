@@ -176,6 +176,8 @@ const CHART_COLOR = '#237a45';
    ================================================================ */
 const API_URL = 'https://script.google.com/macros/s/AKfycbw3xHR9jK7GEPl8d8IukYI5m5ASLoobvt5cJjzC7c4z8kGtw1INGqSK2eGsr4KZs9kMug/exec';
 
+let keptOnPhone = false;
+const KEPT_MSG = 'No internet: kept on this phone. It is sent to the Google Sheet when the internet is back.';
 function passKey(){ try{ return localStorage.getItem('atr_emp_key')||''; }catch(e){ return ''; } }
 function api(fn, ...args){ return apiWithKey(passKey(), fn, ...args); }
 async function apiWithKey(key, fn, ...args){
@@ -193,7 +195,9 @@ async function apiWithKey(key, fn, ...args){
   }
   if (res.error === 'AUTH') throw new Error('AUTH');
   if (res.error) throw new Error(res.message || res.error);
-  return res.data;
+  // the ATR-DBMS app keeps a change made without internet and sends it later; its answer holds the saved list, or no list
+  keptOnPhone = !!res.queued;
+  return res.queued ? (res.data || S.data) : res.data;
 }
 
 /* ================================================================
@@ -639,7 +643,7 @@ async function delRow(row){
   const r=S.data.employees.find(x=>x._row===row); if(!r) return;
   if(!await deleteStep1(r)) return;
   const data=await deleteStep2(r); if(!data) return;
-  S.data=data; toast('Employee deleted'); render();
+  S.data=data; toast(keptOnPhone?KEPT_MSG:'Employee deleted'); render();
 }
 /* Delete step 1: show the whole record, so a wrong row is noticed. */
 function deleteStep1(r){
@@ -926,7 +930,7 @@ async function runImport(){
     try{ S.data=await api('getAppData'); classify(imp); }catch(e2){ imp.rows=imp.rows.filter(x=>x.status!=='new'); imp.error=`Import stopped: ${e.message||e}. The sheet could not be checked again. Choose the same file once more; employees already saved will be listed as duplicates and not added twice.`; }
   }
   imp.running=false;
-  if(!imp.error) toast(`${imp.done} employee${imp.done===1?'':'s'} added to the Google Sheet`);
+  if(!imp.error) toast(keptOnPhone?KEPT_MSG:`${imp.done} employee${imp.done===1?'':'s'} added to the Google Sheet`);
   show();
 }
 window.addEventListener('beforeunload',e=>{ if(S.imp&&S.imp.running) e.preventDefault(); });
@@ -1184,7 +1188,7 @@ async function submitForm(){
   const btn=document.getElementById('savebtn'); btn.disabled=true; btn.textContent='Saving…';
   try{
     S.data=await api('saveEmployee',rec);
-    toast(S.editing?'Employee updated':'Employee saved to Google Sheet');
+    toast(keptOnPhone?KEPT_MSG:S.editing?'Employee updated':'Employee saved to Google Sheet');
     S.editing=null; S.tab='records'; render();
   }catch(e){ toast(e.message||String(e),true); btn.disabled=false; btn.textContent='Save employee'; }
 }
