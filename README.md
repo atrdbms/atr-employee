@@ -17,6 +17,7 @@ reading and writing, and it also summarises the M-STrIPES "Patrol details" sheet
    Designation, Place of working, District, Division, Range, Section, Beat, Basecamp, Scheme and M-STrIPES link, and search.
    Scheme is not used for Regular employees, so it is shown only for the other categories.
    You can also edit, delete, export to Excel (CSV), export an M-STrIPES staff list, and print.
+   Deleting has two steps: the full record is shown first, then the passcode must be typed. It is asked every time.
 5. **Add Employee**: the dropdowns come from the `categries` tab. Typing a name suggests M-STrIPES officers and fills
    in the Designation and Range. A photo is saved to Google Drive, and the row is written to the sheet with the next ID No.
    **Date of joining present post** is available for every category and is saved as dd-mm-yyyy.
