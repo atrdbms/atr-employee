@@ -622,7 +622,7 @@ function empReport(row){
   .bar{margin-bottom:14px}.bar button{padding:7px 14px;border:1px solid #1b6b3a;background:#1b6b3a;color:#fff;border-radius:6px;cursor:pointer;font-weight:600}
   @media print{.bar{display:none}body{padding:0}}</style></head><body>
   <div class="bar"><button onclick="window.print()">🖶 Print / Save as PDF</button></div>
-  <div class="hd"><img src="${base}assets/telangana-emblem.png" alt=""><img src="${base}assets/telangana-rising.png" alt=""><img src="${base}assets/atr-logo.png" alt="">
+  <div class="hd"><img src="${base}assets/telangana-emblem.png" alt=""><img src="${base}assets/atr-logo.png" alt="">
     <div><h1>Amrabad Tiger Reserve – Employee Report</h1><div>Telangana Forest Department · ${esc(r['Category'])} staff</div></div></div>
   <div class="top">${r['Photo']?`<img class="ph" src="${esc(r['Photo'])}" alt="">`:''}<div style="flex:1"><h2 style="margin-top:0">Employee details</h2><table>${rowsHtml}</table></div></div>
   ${m}
