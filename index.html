@@ -82,6 +82,9 @@
   th.num,td.num{text-align:right}
   tr:hover td{background:#fafcfb}
   tfoot td{font-weight:700;background:var(--green-50)}
+  .numlink{border:0;background:none;padding:2px 4px;margin:-2px -4px;font:inherit;color:var(--green-700);cursor:pointer;text-decoration:underline;text-underline-offset:3px}
+  .numlink:hover{color:var(--green-900);background:var(--green-100);border-radius:4px}
+  @media print{ .numlink{color:inherit;text-decoration:none} }
   td img.ph{width:36px;height:36px;border-radius:50%;object-fit:cover;border:1px solid var(--line)}
   .noph{width:36px;height:36px;border-radius:50%;background:var(--green-100);display:inline-grid;place-items:center;color:var(--green-800);font-weight:700}
   .pager{display:flex;gap:6px;align-items:center;justify-content:flex-end;margin-top:10px}
@@ -226,12 +229,15 @@ const S = { data:null, cat:null, tab:'dashboard', filters:{}, search:'', page:1,
 
 function esc(s){ return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
 function uniq(a){ return [...new Set(a.filter(v=>v!==''&&v!=null))].sort((x,y)=>String(x).localeCompare(String(y),undefined,{numeric:true})); }
-/* Cadre order used wherever designations are listed. Other posts follow, A to Z. */
-const CADRE = ['Field Director','District Forest Officer','Administrative Officer','Technical Officer','Technical Assistant','Senior Assistant','Junior Assistant',
-  'Forest Divisional Officer','Forest Range Officer','Deputy Range Officer','Forest Section Officer','Forest Beat Officer','Office subordinate','Driver','Sweeper','Night watchmen'].map(d=>d.toLowerCase());
-const cadreRank = d => (CADRE.indexOf(String(d||'').trim().toLowerCase())+1) || 99;
-const byCadre = (a,b) => cadreRank(a)-cadreRank(b) || String(a).localeCompare(String(b),undefined,{numeric:true});
-function uniqFor(col,a){ const u=uniq(a); return col==='Designation' ? u.sort(byCadre) : u; }
+/* Cadre order used wherever designations are listed, per category. Other posts follow, A to Z. */
+const CADRE = {
+  'Regular':['Field Director','District Forest Officer','Administrative Officer','Technical Officer','Technical Assistant','Senior Assistant','Junior Assistant',
+    'Forest Divisional Officer','Forest Range Officer','Deputy Range Officer','Forest Section Officer','Forest Beat Officer','Office subordinate','Driver','Sweeper','Night watchmen'],
+  'Outsourcing':['GIS Analysis','Biologist','Educational Officer','Field Assistant','Technical Assistant','Driver','Basecamp watcher','Animal Tracker'],
+};
+function cadreRank(d,cat){ const k=String(d||'').trim().toLowerCase(); return ((CADRE[cat]||CADRE['Regular']).findIndex(x=>x.toLowerCase()===k)+1) || 99; }
+const byCadre = (a,b,cat=S.cat) => cadreRank(a,cat)-cadreRank(b,cat) || String(a).localeCompare(String(b),undefined,{numeric:true});
+function uniqFor(col,a,cat=S.cat){ const u=uniq(a); return col==='Designation' ? u.sort((x,y)=>byCadre(x,y,cat)) : u; }
 /* Staff posted above a level have no value there: report them under their office
    (e.g. Circle office staff have no Division) instead of "(Not applicable)". */
 const OFFICES_ABOVE = { 'Division':['Circle office','District office'], 'Range':['Circle office','District office','Division office'] };
@@ -240,6 +246,26 @@ function groupLabel(r,col){
   const place=String(r['Place of working']||'').trim().toLowerCase();
   return (OFFICES_ABOVE[col]||[]).find(o=>o.toLowerCase()===place) || '(Not applicable)';
 }
+/* A filter holds a value of the column, '@' for blank, or '@label' for a report group such as '@Circle office' in Division. */
+function matches(r,c){
+  const v=S.filters[c];
+  if(!v) return true;
+  if(v==='@') return !r[c];
+  return v[0]==='@' ? groupLabel(r,c)===v.slice(1) : r[c]===v;
+}
+const filterLabel = v => v==='@' ? '(blank)' : v[0]==='@' ? v.slice(1) : v;
+/* A number of employees that opens them in Employee Records. cond = {column: report label}; cat only on the home page. */
+function numLink(n,cond,cat){ return n ? `<button type="button" class="numlink" title="Show these employees" data-go="${esc(JSON.stringify({cond:cond||{},cat}))}">${n}</button>` : '0'; }
+function showEmployees(cond,cat){
+  S.back={ cat:S.cat, tab:S.tab, filters:{...S.filters}, search:S.search, y:window.scrollY };
+  if(cat){ S.cat=cat; S.filters={}; S.search=''; }
+  Object.assign(S.filters,cond);
+  S.tab='records'; S.page=1; S.editing=null; render(); window.scrollTo(0,0);
+}
+function backToReport(){ const b=S.back; if(!b) return; S.back=null; Object.assign(S,{cat:b.cat,tab:b.tab,filters:b.filters,search:b.search,page:1}); render(); window.scrollTo(0,b.y); }
+document.addEventListener('click',ev=>{ const b=ev.target.closest('.numlink'); if(b){ const g=JSON.parse(b.dataset.go); showEmployees(g.cond,g.cat); } });
+/* Report label -> filter value: a real value of the column, or '@label' for an office group */
+const asFilter = (rows,c,label) => rows.some(r=>r[c]===label) ? label : '@'+label;
 function countBy(rows,col){ const m={}; rows.forEach(r=>{ const k=groupLabel(r,col); m[k]=(m[k]||0)+1; }); return m; }
 function toast(msg,bad){ const t=document.createElement('div'); t.className='toast'+(bad?' bad':''); t.textContent=msg; document.body.appendChild(t); setTimeout(()=>t.remove(),3200); }
 
@@ -346,9 +372,9 @@ const catMaster = () => S.data.master.filter(r=>r['Category']===S.cat);
 /* ================================================================
    Routing
    ================================================================ */
-function goHome(){ S.cat=null; render(); }
-function openCat(c){ S.cat=c; S.tab='dashboard'; S.filters={}; S.search=''; S.page=1; render(); }
-function setTab(t){ S.tab=t; if(t!=='form') S.editing=null; render(); }
+function goHome(){ S.cat=null; S.back=null; render(); }
+function openCat(c){ S.cat=c; S.back=null; S.tab='dashboard'; S.filters={}; S.search=''; S.page=1; render(); }
+function setTab(t){ S.tab=t; S.back=null; if(t!=='form') S.editing=null; render(); }
 
 function render(){
   S.charts.forEach(c=>c.destroy()); S.charts=[];
@@ -399,6 +425,7 @@ function abstractHtml(cats){
   const T=catRows.reduce((a,x)=>({p:a.p+x.p,e:a.e+x.e,v:a.v+x.v}),{p:0,e:0,v:0});
   const divOf=r=>r['Division']||(r['District']?r['District']+' (district office)':'Circle office');
   const divs=uniq([...Mst.map(divOf),...E.map(divOf)]);
+  const divCond=d=>{ const r=[...E,...Mst].find(x=>divOf(x)===d); return r['Division'] ? {'Division':d} : {'Division':'@','District':r['District']||'@'}; };
   const pc=(e,p)=>p?Math.round(Math.min(e,p)*100/p)+'%':'–';
   return `<div class="card" style="margin-top:18px" id="abstract">
     <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px"><h3 style="margin:0">Abstract of staff: Regular and Outsourcing</h3>
@@ -407,21 +434,21 @@ function abstractHtml(cats){
     <div class="printhead" style="display:none"></div>
     <div class="grid2">
       <div><h4 style="margin:4px 0 8px">Category-wise</h4><div class="tablewrap"><table><thead><tr><th>Category</th><th class="num">Designations</th><th class="num">Posts listed</th><th class="num">Employees</th><th class="num">Not yet entered</th><th class="num">Coverage</th></tr></thead><tbody>
-        ${catRows.map(x=>`<tr><td><a style="color:var(--green-700);cursor:pointer;font-weight:600" onclick="openCat('${esc(x.c)}')">${esc(x.c)}</a></td><td class="num">${x.d}</td><td class="num">${x.p}</td><td class="num">${x.e}</td><td class="num">${x.v}</td><td class="num">${pc(x.e,x.p)}</td></tr>`).join('')}
+        ${catRows.map(x=>`<tr><td><a style="color:var(--green-700);cursor:pointer;font-weight:600" onclick="openCat('${esc(x.c)}')">${esc(x.c)}</a></td><td class="num">${x.d}</td><td class="num">${x.p}</td><td class="num">${numLink(x.e,{},x.c)}</td><td class="num">${x.v}</td><td class="num">${pc(x.e,x.p)}</td></tr>`).join('')}
         </tbody><tfoot><tr><td>Total</td><td class="num">${uniq(Mst.map(r=>r['Designation'])).length}</td><td class="num">${T.p}</td><td class="num">${T.e}</td><td class="num">${T.v}</td><td class="num">${pc(T.e,T.p)}</td></tr></tfoot></table></div></div>
       <div><h4 style="margin:4px 0 8px">Division-wise employees</h4><div class="tablewrap"><table><thead><tr><th>Division / office</th>${cats.map(c=>`<th class="num">${esc(c)}</th>`).join('')}<th class="num">Total</th><th class="num">Posts listed</th></tr></thead><tbody>
-        ${divs.map(d=>{ const v=cats.map(c=>cnt(E,r=>r['Category']===c&&divOf(r)===d)); return `<tr><td>${esc(d)}</td>${v.map(x=>`<td class="num">${x}</td>`).join('')}<td class="num"><b>${v.reduce((a,b)=>a+b,0)}</b></td><td class="num">${cnt(Mst,r=>divOf(r)===d)}</td></tr>`; }).join('')}
-        </tbody><tfoot><tr><td>Total</td>${cats.map(c=>`<td class="num">${cnt(E,r=>r['Category']===c)}</td>`).join('')}<td class="num">${E.length}</td><td class="num">${Mst.length}</td></tr></tfoot></table></div></div>
+        ${divs.map(d=>{ const v=cats.map(c=>cnt(E,r=>r['Category']===c&&divOf(r)===d)); return `<tr><td>${esc(d)}</td>${v.map((x,i)=>`<td class="num">${numLink(x,divCond(d),cats[i])}</td>`).join('')}<td class="num"><b>${v.reduce((a,b)=>a+b,0)}</b></td><td class="num">${cnt(Mst,r=>divOf(r)===d)}</td></tr>`; }).join('')}
+        </tbody><tfoot><tr><td>Total</td>${cats.map(c=>`<td class="num">${numLink(cnt(E,r=>r['Category']===c),{},c)}</td>`).join('')}<td class="num">${E.length}</td><td class="num">${Mst.length}</td></tr></tfoot></table></div></div>
     </div>
     <h4 style="margin:16px 0 8px">Designation-wise employees</h4>
     <div class="tablewrap" style="max-height:420px"><table><thead><tr><th>Category</th><th>Designation</th><th class="num">Posts listed</th><th class="num">Employees</th><th class="num">Not yet entered</th></tr></thead><tbody>
-      ${cats.map(c=>uniqFor('Designation',Mst.filter(r=>r['Category']===c).map(r=>r['Designation'])).map(d=>{ const p=cnt(Mst,r=>r['Category']===c&&r['Designation']===d), e=cnt(E,r=>r['Category']===c&&r['Designation']===d); return `<tr><td>${esc(c)}</td><td>${esc(d)}</td><td class="num">${p}</td><td class="num">${e}</td><td class="num">${Math.max(0,p-e)||'–'}</td></tr>`; }).join('')).join('')}
+      ${cats.map(c=>uniqFor('Designation',Mst.filter(r=>r['Category']===c).map(r=>r['Designation']),c).map(d=>{ const p=cnt(Mst,r=>r['Category']===c&&r['Designation']===d), e=cnt(E,r=>r['Category']===c&&r['Designation']===d); return `<tr><td>${esc(c)}</td><td>${esc(d)}</td><td class="num">${p}</td><td class="num">${numLink(e,{'Designation':d},c)}</td><td class="num">${Math.max(0,p-e)||'–'}</td></tr>`; }).join('')).join('')}
     </tbody></table></div>
   </div>`;
 }
 function exportAbstract(){
   const cats=categories(), E=S.data.employees, Mst=S.data.master, rows=[];
-  cats.forEach(c=>uniqFor('Designation',Mst.filter(r=>r['Category']===c).map(r=>r['Designation'])).forEach(d=>{
+  cats.forEach(c=>uniqFor('Designation',Mst.filter(r=>r['Category']===c).map(r=>r['Designation']),c).forEach(d=>{
     const p=Mst.filter(r=>r['Category']===c&&r['Designation']===d).length, e=E.filter(r=>r['Category']===c&&r['Designation']===d).length;
     rows.push({'Category':c,'Designation':d,'Posts listed':p,'Employees':e,'Not yet entered':Math.max(0,p-e)}); }));
   download(`ATR_staff_abstract_${stamp()}.csv`,rows,['Category','Designation','Posts listed','Employees','Not yet entered']);
@@ -433,7 +460,7 @@ function exportAbstract(){
 function filteredRows(exceptCol){
   const q=S.search.trim().toLowerCase();
   return catEmployees().filter(r=>{
-    for(const c of FILTER_COLS){ if(c!==exceptCol && S.filters[c] && r[c]!==S.filters[c]) return false; }
+    for(const c of FILTER_COLS){ if(c!==exceptCol && !matches(r,c)) return false; }
     if(S.filters._m && exceptCol!=='_m' && (S.filters._m==='Linked') !== !!mLink(r)) return false;
     if(q && exceptCol===undefined){
       const hay=[r['Name'],r['Employee ID'],r['Mobile No'],r['EPF No'],r['ID No']].join(' ').toLowerCase();
@@ -449,12 +476,12 @@ function renderFilters(){
       ${cols.map(c=>{
         const opts=uniqFor(c,filteredRows(c).map(r=>r[c]));
         if(S.filters[c] && !opts.includes(S.filters[c])) opts.unshift(S.filters[c]);
-        return `<div><label>${esc(c)}</label><select onchange="setFilter('${esc(c)}',this.value)"><option value="">All</option>${opts.map(o=>`<option ${S.filters[c]===o?'selected':''}>${esc(o)}</option>`).join('')}</select></div>`;
+        return `<div><label>${esc(c)}</label><select onchange="setFilter('${esc(c)}',this.value)"><option value="">All</option>${opts.map(o=>`<option value="${esc(o)}" ${S.filters[c]===o?'selected':''}>${esc(filterLabel(o))}</option>`).join('')}</select></div>`;
       }).join('')}
       <div><label>M-STrIPES link</label><select onchange="setFilter('_m',this.value)" ${M.status==='ok'?'':'disabled'}>${['','Linked','Not linked'].map(o=>`<option value="${o}" ${S.filters._m===o?'selected':''}>${o||'All'}</option>`).join('')}</select></div>
       <div style="grid-column:span 2"><label>Search name / Employee ID / mobile / EPF</label><input type="search" id="q" value="${esc(S.search)}" placeholder="Type to search…"></div>
     </div>
-    <div class="filteractions"><span class="count" id="fcount"></span>
+    <div class="filteractions">${S.back?'<button class="btn small" onclick="backToReport()">‹ Back to report</button>':''}<span class="count" id="fcount"></span>
       <button class="btn ghost small" onclick="clearFilters()">Clear filters</button>
       <button class="btn ghost small" onclick="setTab('import')">⭱ Import from Excel</button>
       <button class="btn ghost small" onclick="exportCSV()">⭳ Export to Excel (CSV)</button>
@@ -467,7 +494,7 @@ function renderFilters(){
   q.oninput=()=>{ S.search=q.value; S.page=1; refreshContent(); };
 }
 function filterSummary(){
-  const parts=Object.entries(S.filters).filter(([,v])=>v).map(([k,v])=>`${k==='_m'?'M-STrIPES':k}: ${v}`);
+  const parts=Object.entries(S.filters).filter(([,v])=>v).map(([k,v])=>`${k==='_m'?'M-STrIPES':k}: ${filterLabel(v)}`);
   if(S.search) parts.push(`Search: "${S.search}"`);
   return parts.length?parts.join(' · '):'All records';
 }
@@ -496,7 +523,7 @@ function renderDashboard(){
   const withMobile=rows.filter(r=>r['Mobile No']).length;
   el.innerHTML = `
     <div class="kpis">
-      <div class="kpi"><div class="l">Employees</div><div class="v">${rows.length}</div></div>
+      <div class="kpi"><div class="l">Employees</div><div class="v">${numLink(rows.length)}</div></div>
       <div class="kpi"><div class="l">Designations</div><div class="v">${desig.length}</div></div>
       <div class="kpi"><div class="l">Divisions</div><div class="v">${uniq(rows.map(r=>r['Division'])).length}</div></div>
       <div class="kpi"><div class="l">Ranges</div><div class="v">${ranges.length}</div></div>
@@ -513,17 +540,19 @@ function renderDashboard(){
     <div class="card" style="margin-top:16px"><h3>Report: Designation × Range</h3>${matrix(rows,'Designation','Range')}</div>
     ${mstripesReport(rows)}
     ${postsReport(rows,master)}`;
-  barChart('ch1',countBy(rows,'Designation'),true,byCadre);
-  barChart('ch2',countBy(rows,'Range'),true);
-  barChart('ch3',countBy(rows,'Division'),false);
-  barChart('ch4',countBy(rows,'Place of working'),false);
+  barChart('ch1',rows,'Designation',true);
+  barChart('ch2',rows,'Range',true);
+  barChart('ch3',rows,'Division',false);
+  barChart('ch4',rows,'Place of working',false);
 }
-function barChart(id,counts,horizontal,byLabel){
-  const entries=Object.entries(counts).sort((a,b)=>byLabel?byLabel(a[0],b[0]):b[1]-a[1]);
+function barChart(id,rows,col,horizontal){
+  const entries=Object.entries(countBy(rows,col)).sort((a,b)=>col==='Designation'?byCadre(a[0],b[0]):b[1]-a[1]);
   const ctx=document.getElementById(id); if(!ctx||!window.Chart) return;
   S.charts.push(new Chart(ctx,{type:'bar',
     data:{labels:entries.map(e=>e[0]),datasets:[{label:'Employees',data:entries.map(e=>e[1]),backgroundColor:CHART_COLOR,hoverBackgroundColor:'#14532d',borderRadius:4,borderSkipped:'start',maxBarThickness:28}]},
     options:{indexAxis:horizontal?'y':'x',maintainAspectRatio:false,animation:false,
+      onClick:(ev,els)=>{ if(els.length) showEmployees({[col]:asFilter(rows,col,entries[els[0].index][0])}); },
+      onHover:(ev,els)=>{ ev.native.target.style.cursor=els.length?'pointer':'default'; },
       plugins:{legend:{display:false},tooltip:{callbacks:{label:c=>` ${c.parsed[horizontal?'x':'y']} employees`}}},
       scales:{[horizontal?'x':'y']:{beginAtZero:true,ticks:{precision:0,color:'#4a5450'},grid:{color:'#edf0ee'}},[horizontal?'y':'x']:{ticks:{color:'#4a5450',autoSkip:false},grid:{display:false}}}}}));
 }
@@ -531,10 +560,11 @@ function matrix(rows,rowCol,colCol){
   const rs=uniqFor(rowCol,rows.map(r=>groupLabel(r,rowCol))), all=uniq(rows.map(r=>groupLabel(r,colCol)));
   const offices=(OFFICES_ABOVE[colCol]||[]).filter(o=>all.includes(o)), cs=[...offices,...all.filter(c=>!offices.includes(c))];   // offices first
   const m={}; rows.forEach(r=>{ const a=groupLabel(r,rowCol), b=groupLabel(r,colCol); m[a+'|'+b]=(m[a+'|'+b]||0)+1; });
+  const rf=r=>({[rowCol]:asFilter(rows,rowCol,r)}), cf=c=>({[colCol]:asFilter(rows,colCol,c)});
   const colTot=cs.map(c=>rs.reduce((s,r)=>s+(m[r+'|'+c]||0),0));
   return `<div class="tablewrap"><table><thead><tr><th>${esc(rowCol)}</th>${cs.map(c=>`<th class="num">${esc(c)}</th>`).join('')}<th class="num">Total</th></tr></thead><tbody>
-    ${rs.map(r=>{ const vals=cs.map(c=>m[r+'|'+c]||0); return `<tr><td>${esc(r)}</td>${vals.map(v=>`<td class="num">${v||'<span class="muted">–</span>'}</td>`).join('')}<td class="num"><b>${vals.reduce((a,b)=>a+b,0)}</b></td></tr>`; }).join('')}
-    </tbody><tfoot><tr><td>Total</td>${colTot.map(v=>`<td class="num">${v}</td>`).join('')}<td class="num">${rows.length}</td></tr></tfoot></table></div>`;
+    ${rs.map(r=>{ const vals=cs.map(c=>m[r+'|'+c]||0); return `<tr><td>${esc(r)}</td>${vals.map((v,i)=>`<td class="num">${v?numLink(v,{...rf(r),...cf(cs[i])}):'<span class="muted">–</span>'}</td>`).join('')}<td class="num"><b>${numLink(vals.reduce((a,b)=>a+b,0),rf(r))}</b></td></tr>`; }).join('')}
+    </tbody><tfoot><tr><td>Total</td>${colTot.map((v,i)=>`<td class="num">${numLink(v,cf(cs[i]))}</td>`).join('')}<td class="num">${numLink(rows.length)}</td></tr></tfoot></table></div>`;
 }
 /* M-STrIPES link report: patrol work of employees + officers in M-STrIPES not yet in the database */
 function mstripesReport(rows){
@@ -550,7 +580,7 @@ function mstripesReport(rows){
   const km=linked.reduce((s,x)=>s+x[1].km,0), days=linked.reduce((s,x)=>s+x[1].days,0), obs=linked.reduce((s,x)=>s+x[1].obs,0);
   return `${head}
     <div class="kpis" style="margin-top:4px">
-      <div class="kpi"><div class="l">Employees linked</div><div class="v">${linked.length} <span class="muted" style="font-size:14px">of ${rows.length}</span></div></div>
+      <div class="kpi"><div class="l">Employees linked</div><div class="v">${numLink(linked.length,{_m:'Linked'})} <span class="muted" style="font-size:14px">of ${rows.length}</span></div></div>
       <div class="kpi"><div class="l">Patrol km (linked)</div><div class="v">${Math.round(km).toLocaleString('en-IN')}</div></div>
       <div class="kpi"><div class="l">Patrol days (linked)</div><div class="v">${days.toLocaleString('en-IN')}</div></div>
       <div class="kpi"><div class="l">Observations (linked)</div><div class="v">${obs.toLocaleString('en-IN')}</div></div>
@@ -575,19 +605,19 @@ function addFromMstripes(i){
 
 /* Posts listed in the master ("categries") vs employees in position, per designation. */
 function postsReport(rows,master){
-  const fm=master.filter(r=>FILTER_COLS.every(c=>!S.filters[c]||c==='Scheme'||r[c]===S.filters[c]));
+  const fm=master.filter(r=>FILTER_COLS.every(c=>c==='Scheme'||matches(r,c)));
   const desig=uniqFor('Designation',[...fm.map(r=>r['Designation']),...rows.map(r=>r['Designation'])]);
   if(!desig.length) return '';
   let tp=0,tf=0,tv=0;
   const body=desig.map(d=>{
     const p=fm.filter(r=>r['Designation']===d).length, f=rows.filter(r=>r['Designation']===d).length, v=Math.max(0,p-f);
     tp+=p; tf+=f; tv+=v;
-    return `<tr><td>${esc(d)}</td><td class="num">${p}</td><td class="num">${f}</td><td class="num">${v||'–'}</td><td class="num">${p?Math.round(Math.min(f,p)*100/p)+'%':'–'}</td></tr>`;
+    return `<tr><td>${esc(d)}</td><td class="num">${p}</td><td class="num">${numLink(f,{'Designation':d})}</td><td class="num">${v||'–'}</td><td class="num">${p?Math.round(Math.min(f,p)*100/p)+'%':'–'}</td></tr>`;
   }).join('');
   return `<div class="card" style="margin-top:16px"><h3>Report: Posts listed vs employees entered (by designation)</h3>
     <div class="muted" style="margin:-6px 0 10px;font-size:12px">"Posts listed" counts the positions in the <i>categries</i> master tab for the selected filters.</div>
     <div class="tablewrap"><table><thead><tr><th>Designation</th><th class="num">Posts listed</th><th class="num">Employees entered</th><th class="num">Not yet entered</th><th class="num">Coverage</th></tr></thead>
-    <tbody>${body}</tbody><tfoot><tr><td>Total</td><td class="num">${tp}</td><td class="num">${tf}</td><td class="num">${tv}</td><td class="num">${tp?Math.round(Math.min(tf,tp)*100/tp)+'%':'–'}</td></tr></tfoot></table></div></div>`;
+    <tbody>${body}</tbody><tfoot><tr><td>Total</td><td class="num">${tp}</td><td class="num">${numLink(tf)}</td><td class="num">${tv}</td><td class="num">${tp?Math.round(Math.min(tf,tp)*100/tp)+'%':'–'}</td></tr></tfoot></table></div></div>`;
 }
 
 /* ================================================================
