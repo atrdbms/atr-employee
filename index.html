@@ -208,7 +208,7 @@ const S = { data:null, cat:null, tab:'dashboard', filters:{}, search:'', page:1,
 function esc(s){ return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
 function uniq(a){ return [...new Set(a.filter(v=>v!==''&&v!=null))].sort((x,y)=>String(x).localeCompare(String(y),undefined,{numeric:true})); }
 /* Cadre order used wherever designations are listed. Other posts follow, A to Z. */
-const CADRE = ['Field Director','DFO','Administrative Officer','Technical Officer','Technical Assistant','Senior Assistant','Junior Assistant',
+const CADRE = ['Field Director','District Forest Officer','Administrative Officer','Technical Officer','Technical Assistant','Senior Assistant','Junior Assistant',
   'FDO','FRO','DyRO','FSO','FBO','Office subordinate','Driver','Sweeper','Night watchmen'].map(d=>d.toLowerCase());
 const cadreRank = d => (CADRE.indexOf(String(d||'').trim().toLowerCase())+1) || 99;
 const byCadre = (a,b) => cadreRank(a)-cadreRank(b) || String(a).localeCompare(String(b),undefined,{numeric:true});
