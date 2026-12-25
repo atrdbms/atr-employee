@@ -207,6 +207,12 @@ const S = { data:null, cat:null, tab:'dashboard', filters:{}, search:'', page:1,
 
 function esc(s){ return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
 function uniq(a){ return [...new Set(a.filter(v=>v!==''&&v!=null))].sort((x,y)=>String(x).localeCompare(String(y),undefined,{numeric:true})); }
+/* Cadre order used wherever designations are listed. Other posts follow, A to Z. */
+const CADRE = ['Field Director','DFO','Administrative Officer','Technical Officer','Technical Assistant','Senior Assistant','Junior Assistant',
+  'FDO','FRO','DyRO','FSO','FBO','Office subordinate','Driver','Sweeper','Night watchmen'].map(d=>d.toLowerCase());
+const cadreRank = d => (CADRE.indexOf(String(d||'').trim().toLowerCase())+1) || 99;
+const byCadre = (a,b) => cadreRank(a)-cadreRank(b) || String(a).localeCompare(String(b),undefined,{numeric:true});
+function uniqFor(col,a){ const u=uniq(a); return col==='Designation' ? u.sort(byCadre) : u; }
 /* Staff posted above a level have no value there: report them under their office
    (e.g. Circle office staff have no Division) instead of "(Not applicable)". */
 const OFFICES_ABOVE = { 'Division':['Circle office','District office'], 'Range':['Circle office','District office','Division office'] };
@@ -390,13 +396,13 @@ function abstractHtml(cats){
     </div>
     <h4 style="margin:16px 0 8px">Designation-wise employees</h4>
     <div class="tablewrap" style="max-height:420px"><table><thead><tr><th>Category</th><th>Designation</th><th class="num">Posts listed</th><th class="num">Employees</th><th class="num">Not yet entered</th></tr></thead><tbody>
-      ${cats.map(c=>uniq(Mst.filter(r=>r['Category']===c).map(r=>r['Designation'])).map(d=>{ const p=cnt(Mst,r=>r['Category']===c&&r['Designation']===d), e=cnt(E,r=>r['Category']===c&&r['Designation']===d); return `<tr><td>${esc(c)}</td><td>${esc(d)}</td><td class="num">${p}</td><td class="num">${e}</td><td class="num">${Math.max(0,p-e)||'–'}</td></tr>`; }).join('')).join('')}
+      ${cats.map(c=>uniqFor('Designation',Mst.filter(r=>r['Category']===c).map(r=>r['Designation'])).map(d=>{ const p=cnt(Mst,r=>r['Category']===c&&r['Designation']===d), e=cnt(E,r=>r['Category']===c&&r['Designation']===d); return `<tr><td>${esc(c)}</td><td>${esc(d)}</td><td class="num">${p}</td><td class="num">${e}</td><td class="num">${Math.max(0,p-e)||'–'}</td></tr>`; }).join('')).join('')}
     </tbody></table></div>
   </div>`;
 }
 function exportAbstract(){
   const cats=categories(), E=S.data.employees, Mst=S.data.master, rows=[];
-  cats.forEach(c=>uniq(Mst.filter(r=>r['Category']===c).map(r=>r['Designation'])).forEach(d=>{
+  cats.forEach(c=>uniqFor('Designation',Mst.filter(r=>r['Category']===c).map(r=>r['Designation'])).forEach(d=>{
     const p=Mst.filter(r=>r['Category']===c&&r['Designation']===d).length, e=E.filter(r=>r['Category']===c&&r['Designation']===d).length;
     rows.push({'Category':c,'Designation':d,'Posts listed':p,'Employees':e,'Not yet entered':Math.max(0,p-e)}); }));
   download(`ATR_staff_abstract_${stamp()}.csv`,rows,['Category','Designation','Posts listed','Employees','Not yet entered']);
@@ -422,7 +428,7 @@ function renderFilters(){
   const body=document.getElementById('tabbody');
   body.innerHTML = `<div class="card noprint" id="filtercard"><div class="filters">
       ${cols.map(c=>{
-        const opts=uniq(filteredRows(c).map(r=>r[c]));
+        const opts=uniqFor(c,filteredRows(c).map(r=>r[c]));
         if(S.filters[c] && !opts.includes(S.filters[c])) opts.unshift(S.filters[c]);
         return `<div><label>${esc(c)}</label><select onchange="setFilter('${esc(c)}',this.value)"><option value="">All</option>${opts.map(o=>`<option ${S.filters[c]===o?'selected':''}>${esc(o)}</option>`).join('')}</select></div>`;
       }).join('')}
@@ -488,13 +494,13 @@ function renderDashboard(){
     <div class="card" style="margin-top:16px"><h3>Report: Designation × Range</h3>${matrix(rows,'Designation','Range')}</div>
     ${mstripesReport(rows)}
     ${postsReport(rows,master)}`;
-  barChart('ch1',countBy(rows,'Designation'),true);
+  barChart('ch1',countBy(rows,'Designation'),true,byCadre);
   barChart('ch2',countBy(rows,'Range'),true);
   barChart('ch3',countBy(rows,'Division'),false);
   barChart('ch4',countBy(rows,'Place of working'),false);
 }
-function barChart(id,counts,horizontal){
-  const entries=Object.entries(counts).sort((a,b)=>b[1]-a[1]);
+function barChart(id,counts,horizontal,byLabel){
+  const entries=Object.entries(counts).sort((a,b)=>byLabel?byLabel(a[0],b[0]):b[1]-a[1]);
   const ctx=document.getElementById(id); if(!ctx||!window.Chart) return;
   S.charts.push(new Chart(ctx,{type:'bar',
     data:{labels:entries.map(e=>e[0]),datasets:[{label:'Employees',data:entries.map(e=>e[1]),backgroundColor:CHART_COLOR,hoverBackgroundColor:'#14532d',borderRadius:4,borderSkipped:'start',maxBarThickness:28}]},
@@ -503,7 +509,7 @@ function barChart(id,counts,horizontal){
       scales:{[horizontal?'x':'y']:{beginAtZero:true,ticks:{precision:0,color:'#4a5450'},grid:{color:'#edf0ee'}},[horizontal?'y':'x']:{ticks:{color:'#4a5450',autoSkip:false},grid:{display:false}}}}}));
 }
 function matrix(rows,rowCol,colCol){
-  const rs=uniq(rows.map(r=>groupLabel(r,rowCol))), all=uniq(rows.map(r=>groupLabel(r,colCol)));
+  const rs=uniqFor(rowCol,rows.map(r=>groupLabel(r,rowCol))), all=uniq(rows.map(r=>groupLabel(r,colCol)));
   const offices=(OFFICES_ABOVE[colCol]||[]).filter(o=>all.includes(o)), cs=[...offices,...all.filter(c=>!offices.includes(c))];   // offices first
   const m={}; rows.forEach(r=>{ const a=groupLabel(r,rowCol), b=groupLabel(r,colCol); m[a+'|'+b]=(m[a+'|'+b]||0)+1; });
   const colTot=cs.map(c=>rs.reduce((s,r)=>s+(m[r+'|'+c]||0),0));
@@ -551,7 +557,7 @@ function addFromMstripes(i){
 /* Posts listed in the master ("categries") vs employees in position, per designation. */
 function postsReport(rows,master){
   const fm=master.filter(r=>FILTER_COLS.every(c=>!S.filters[c]||c==='Scheme'||r[c]===S.filters[c]));
-  const desig=uniq([...fm.map(r=>r['Designation']),...rows.map(r=>r['Designation'])]);
+  const desig=uniqFor('Designation',[...fm.map(r=>r['Designation']),...rows.map(r=>r['Designation'])]);
   if(!desig.length) return '';
   let tp=0,tf=0,tv=0;
   const body=desig.map(d=>{
@@ -574,7 +580,7 @@ function renderRecords(){
   const cols=visibleHeaders();
   const {col,dir}=S.sort;
   const sortVal=r=>col===JOIN_COL?toIsoDate(r[col]):String(r[col]??'');
-  rows=[...rows].sort((a,b)=>sortVal(a).localeCompare(sortVal(b),undefined,{numeric:true})*dir);
+  rows=[...rows].sort((a,b)=>(col==='Designation'?byCadre(a[col],b[col]):sortVal(a).localeCompare(sortVal(b),undefined,{numeric:true}))*dir);
   const pages=Math.max(1,Math.ceil(rows.length/PAGE_SIZE)); if(S.page>pages) S.page=pages;
   const pageRows=rows.slice((S.page-1)*PAGE_SIZE,S.page*PAGE_SIZE);
   const el=document.getElementById('tabcontent');
@@ -1074,7 +1080,7 @@ function cascade(changed,initial,autofill){
   const sel={}; levels.forEach(l=>sel[l]=document.querySelector(`#levels select[data-level="${l}"]`));
   const val={}; levels.forEach(l=>val[l]= initial? (initial[l]||'') : sel[l].value);
   const master=catMaster();
-  const optsFor=l=>uniq(master.filter(r=>levels.every(p=>p===l || !val[p] || r[p]===val[p])).map(r=>r[l]));
+  const optsFor=l=>uniqFor(l,master.filter(r=>levels.every(p=>p===l || !val[p] || r[p]===val[p])).map(r=>r[l]));
   if(autofill && initial){ // pre-filled values (e.g. from M-STrIPES) that are not in the master list are dropped
     levels.forEach(l=>{ if(val[l] && !optsFor(l).includes(val[l])) val[l]=''; });
   }
