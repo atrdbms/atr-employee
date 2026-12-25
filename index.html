@@ -94,6 +94,10 @@
   .form .full{grid-column:1/-1}
   fieldset{border:1px solid var(--line);border-radius:var(--radius);padding:14px;margin:0 0 16px}
   legend{font-weight:700;color:var(--green-800);padding:0 6px}
+  .addrow{display:flex;gap:10px;align-items:flex-end;flex-wrap:wrap;margin-bottom:10px}
+  .addrow>div{flex:1 1 170px;max-width:320px}
+  .addrow>.wide{flex:1 1 320px;max-width:none;align-self:center}
+  .addrow label{display:block;font-size:12px;font-weight:600;color:var(--ink-2);margin-bottom:3px}
   .req::after{content:" *";color:var(--danger)}
   .photobtns{display:flex;gap:8px;flex-wrap:wrap}
   .photobtns label.btn{display:inline-flex;align-items:center;gap:4px;margin:0;color:var(--green-700);font-size:13px}
@@ -165,7 +169,12 @@
 const LEVELS = ['Designation','Place of working','Circle','District','Division','Range','Section','Beat','Basecamp'];
 const FILTER_COLS = ['Designation','Place of working','District','Division','Range','Section','Beat','Basecamp','Scheme'];
 /* Columns not used for a category: hidden on the site, values already in the sheet are kept. */
-const HIDDEN_COLS = { 'Regular':['Scheme'] };
+const HIDDEN_COLS = { 'Regular':['Scheme'], 'Outsourcing':['Additional incharge'] };
+/* Beats and sections an officer looks after besides the main posting. One cell holds them all, each with its full place:
+   "Bollaram Beat, Chintapally (W) Section, Kollapur Range, Achampet Division; Lingal Section, Lingal Range, Achampet Division".
+   Reports and post counts use the main posting only, so nobody is counted twice. */
+const ADD_COL = 'Additional incharge';
+const ADD_LEVELS = ['Beat','Section','Range','Division'];
 /* Saved in the sheet as dd-mm-yyyy text. */
 const JOIN_COL = 'Date of joining present post';
 const PAGE_SIZE = 25;
@@ -364,6 +373,29 @@ function categories(){
   const order = ['Regular','Outsourcing'];
   return uniq([...fromMaster,...fromData]).sort((a,b)=>(order.indexOf(a)+1||99)-(order.indexOf(b)+1||99));
 }
+/* ---------- additional incharge ---------- */
+const addText = p => ADD_LEVELS.filter(l=>p[l]).map(l=>`${p[l]} ${l}`).join(', ');
+const addLevel = p => p['Beat']?'Beat':'Section';
+/* Every beat, or every section, of the posts list: [{Beat,Section,Range,Division}] */
+function addPlaces(level){
+  const seen=new Map();
+  S.data.master.forEach(r=>{ if(!r[level]) return;
+    const p={ 'Beat':level==='Beat'?r['Beat']:'', 'Section':r['Section'], 'Range':r['Range'], 'Division':r['Division'] };
+    seen.set(addText(p),p); });
+  return [...seen.values()].sort((a,b)=>a[level].localeCompare(b[level],undefined,{numeric:true}));
+}
+/* Reads the cell. Each item: {text, matches:[places of the posts list]}; exactly one match means the place is known.
+   A shorter text such as "Bollaram Beat, Kollapur Range" is accepted when only one place fits. */
+function readAdd(v){
+  return String(v||'').split(/[;\n]/).map(x=>x.trim()).filter(Boolean).map(text=>{
+    const want={}; let ok=true;
+    text.split(',').forEach(part=>{ const m=part.trim().match(/^(.+?)\s+(beat|section|range|division)$/i); if(m) want[ADD_LEVELS.find(l=>l.toLowerCase()===m[2].toLowerCase())]=m[1]; else ok=false; });
+    const level=want['Beat']?'Beat':want['Section']?'Section':'';
+    return { text, matches: ok&&level ? addPlaces(level).filter(p=>ADD_LEVELS.every(l=>!want[l] || placeKey(want[l])===placeKey(p[l]))) : [] };
+  });
+}
+/* Is this place the employee's own main posting? */
+const isMainPost = (p,r) => ADD_LEVELS.every(l=>placeKey(p[l])===placeKey(r[l]));
 const catEmployees = () => S.data.employees.filter(r=>r['Category']===S.cat);
 const isHidden = (c,cat=S.cat) => (HIDDEN_COLS[cat]||[]).includes(c);
 const visibleHeaders = cat => S.data.headers.filter(c=>!isHidden(c,cat));
@@ -462,6 +494,7 @@ function filteredRows(exceptCol){
   return catEmployees().filter(r=>{
     for(const c of FILTER_COLS){ if(c!==exceptCol && !matches(r,c)) return false; }
     if(S.filters._m && exceptCol!=='_m' && (S.filters._m==='Linked') !== !!mLink(r)) return false;
+    if(S.filters._a && exceptCol!=='_a' && (S.filters._a==='Yes') !== !!r[ADD_COL]) return false;
     if(q && exceptCol===undefined){
       const hay=[r['Name'],r['Employee ID'],r['Mobile No'],r['EPF No'],r['ID No']].join(' ').toLowerCase();
       if(!hay.includes(q)) return false;
@@ -479,6 +512,7 @@ function renderFilters(){
         return `<div><label>${esc(c)}</label><select onchange="setFilter('${esc(c)}',this.value)"><option value="">All</option>${opts.map(o=>`<option value="${esc(o)}" ${S.filters[c]===o?'selected':''}>${esc(filterLabel(o))}</option>`).join('')}</select></div>`;
       }).join('')}
       <div><label>M-STrIPES link</label><select onchange="setFilter('_m',this.value)" ${M.status==='ok'?'':'disabled'}>${['','Linked','Not linked'].map(o=>`<option value="${o}" ${S.filters._m===o?'selected':''}>${o||'All'}</option>`).join('')}</select></div>
+      ${visibleHeaders().includes(ADD_COL)?`<div><label>${ADD_COL}</label><select onchange="setFilter('_a',this.value)">${['','Yes','No'].map(o=>`<option value="${o}" ${S.filters._a===o?'selected':''}>${o||'All'}</option>`).join('')}</select></div>`:''}
       <div style="grid-column:span 2"><label>Search name / Employee ID / mobile / EPF</label><input type="search" id="q" value="${esc(S.search)}" placeholder="Type to search…"></div>
     </div>
     <div class="filteractions">${S.back?'<button class="btn small" onclick="backToReport()">‹ Back to report</button>':''}<span class="count" id="fcount"></span>
@@ -494,7 +528,7 @@ function renderFilters(){
   q.oninput=()=>{ S.search=q.value; S.page=1; refreshContent(); };
 }
 function filterSummary(){
-  const parts=Object.entries(S.filters).filter(([,v])=>v).map(([k,v])=>`${k==='_m'?'M-STrIPES':k}: ${filterLabel(v)}`);
+  const parts=Object.entries(S.filters).filter(([,v])=>v).map(([k,v])=>`${k==='_m'?'M-STrIPES':k==='_a'?ADD_COL:k}: ${filterLabel(v)}`);
   if(S.search) parts.push(`Search: "${S.search}"`);
   return parts.length?parts.join(' · '):'All records';
 }
@@ -538,6 +572,7 @@ function renderDashboard(){
     </div>
     <div class="card" style="margin-top:16px"><h3>Report: Designation × Division</h3>${matrix(rows,'Designation','Division')}</div>
     <div class="card" style="margin-top:16px"><h3>Report: Designation × Range</h3>${matrix(rows,'Designation','Range')}</div>
+    ${additionalReport(rows)}
     ${mstripesReport(rows)}
     ${postsReport(rows,master)}`;
   barChart('ch1',rows,'Designation',true);
@@ -566,6 +601,17 @@ function matrix(rows,rowCol,colCol){
     ${rs.map(r=>{ const vals=cs.map(c=>m[r+'|'+c]||0); return `<tr><td>${esc(r)}</td>${vals.map((v,i)=>`<td class="num">${v?numLink(v,{...rf(r),...cf(cs[i])}):'<span class="muted">–</span>'}</td>`).join('')}<td class="num"><b>${numLink(vals.reduce((a,b)=>a+b,0),rf(r))}</b></td></tr>`; }).join('')}
     </tbody><tfoot><tr><td>Total</td>${colTot.map((v,i)=>`<td class="num">${numLink(v,cf(cs[i]))}</td>`).join('')}<td class="num">${numLink(rows.length)}</td></tr></tfoot></table></div>`;
 }
+/* Officers who look after another beat or section besides their own posting. */
+function additionalReport(rows){
+  if(!visibleHeaders().includes(ADD_COL)) return '';
+  const list=rows.filter(r=>r[ADD_COL]).sort((a,b)=>byCadre(a['Designation'],b['Designation'])||String(a['Name']).localeCompare(b['Name']));
+  return `<div class="card" id="addreport" style="margin-top:16px"><h3>Report: Officers with additional incharge (${numLink(list.length,{_a:'Yes'})})</h3>
+    <div class="muted" style="margin:-6px 0 10px;font-size:12px">All other reports count each officer once, at the main posting.</div>
+    ${list.length?`<div class="tablewrap" style="max-height:420px"><table><thead><tr><th>Name</th><th>Designation</th><th>Main posting</th><th>Range</th><th>Additional incharge</th></tr></thead><tbody>
+      ${list.map(r=>`<tr><td>${esc(r['Name'])}</td><td>${esc(r['Designation'])}</td><td>${esc(exactPlace(r))}</td><td>${esc(r['Range'])}</td><td>${addHtml(r[ADD_COL])}</td></tr>`).join('')}
+      </tbody></table></div>`:'<div class="muted">No officer in this view has an additional incharge. Use Edit on an officer to add one.</div>'}</div>`;
+}
+const addHtml = v => String(v||'').split(';').map(x=>esc(x.trim())).filter(Boolean).join('<br>');
 /* M-STrIPES link report: patrol work of employees + officers in M-STrIPES not yet in the database */
 function mstripesReport(rows){
   const head='<div class="card" style="margin-top:16px"><h3>M-STrIPES link (matched on Name + Designation)</h3>';
@@ -689,6 +735,7 @@ function cellHtml(c,r){
   const v=r[c];
   if(c==='Place of working') return esc(exactPlace(r));
   if(c==='Photo') return v?`<a href="${esc(v)}" target="_blank"><img class="ph" src="${esc(v)}" alt="" loading="lazy"></a>`:`<span class="noph">${esc((r['Name']||'?').charAt(0).toUpperCase())}</span>`;
+  if(c===ADD_COL) return addHtml(v);
   if(c==='Mobile No' && v) return `<a href="tel:${esc(v)}">${esc(v)}</a>`;
   return esc(v);
 }
@@ -897,6 +944,11 @@ function checkRecord(rec,cat){
     if(iso && iso>='1950-01-01' && iso<=todayIso()) rec[JOIN_COL]=fmtDate(iso);
     else errs.push(`${JOIN_COL} "${rec[JOIN_COL]}" is not a valid date (use dd-mm-yyyy)`);
   }
+  if(rec[ADD_COL]){
+    const items=readAdd(rec[ADD_COL]), bad=items.filter(x=>x.matches.length!==1);
+    bad.forEach(x=>errs.push(`${ADD_COL} "${x.text}" ${x.matches.length?'fits more than one place. Add the range':'is not a beat or section in the posts list. Write it like "Bollaram Beat, Kollapur Range"'}`));
+    if(!bad.length) rec[ADD_COL]=uniq(items.map(x=>addText(x.matches[0]))).join('; ');
+  }
   const levels=LEVELS.filter(l=>S.data.headers.includes(l));
   let posts=S.data.master.filter(r=>r['Category']===cat), fits=true;
   if(!rec['Designation']) errs.push('Designation is missing');
@@ -1087,6 +1139,12 @@ function renderForm(){
         <div class="muted" style="font-size:12px;margin-bottom:10px">Options come from the <i>categries</i> master tab. Pick from top to bottom; fields that do not apply to a post are disabled.</div>
         <div class="form" id="levels">${LEVELS.filter(has).map(l=>`<div><label class="${l==='Designation'||l==='Place of working'?'req':''}">${esc(l)}</label><select name="${esc(l)}" data-level="${esc(l)}"></select><div class="err" data-err="${esc(l)}"></div></div>`).join('')}</div>
       </fieldset>
+      ${has(ADD_COL)?`<fieldset id="addbox"><legend>Additional incharge (only if any)</legend>
+        <div class="muted" style="font-size:12px;margin-bottom:10px">For an officer who also looks after another beat or section. The main posting above does not change.</div>
+        <div id="addrows"></div>
+        <button type="button" class="btn ghost small" onclick="addRow()">+ Add beat / section</button>
+        <div class="err" data-err="${ADD_COL}"></div>
+      </fieldset>`:''}
       <fieldset><legend>Employee details</legend>
         <div class="form">
           ${has('ID No')?`<div><label>ID No</label><input type="text" value="${esc(isEdit?e['ID No']:'Auto')}" disabled></div>`:''}
@@ -1115,11 +1173,50 @@ function renderForm(){
     </form>`;
   document.querySelectorAll('#levels select').forEach(s=>s.onchange=()=>cascade(s.dataset.level));
   cascade(null,e,!isEdit);
+  if(has(ADD_COL)) readAdd(e[ADD_COL]).forEach(x=>x.matches.length===1?addRow(x.matches[0]):addRow(null,x.text));
   attachNameList();
   const nm=document.querySelector('#empform input[name="Name"]');
   if(nm) nm.onchange=()=>fillFromMstripes(nm.value);
   ['photofile','photocam'].forEach(id=>{ const pf=document.getElementById(id);
     if(pf) pf.onchange=()=>{ if(pf.files[0]){ resizePhoto(pf.files[0]); document.getElementById('photoname').textContent='Selected: '+pf.files[0].name+' (saved when you click Save)'; } }; });
+}
+/* One line of the "Additional incharge" box: beat or section, its range, its name.
+   kept = text already in the sheet that is not in the posts list; it is shown and saved back unchanged. */
+function addRow(place,kept){
+  const box=document.getElementById('addrows'), d=document.createElement('div'); d.className='addrow';
+  const remove='<button type="button" class="btn danger small" data-a="x">Remove</button>';
+  if(kept){ d.dataset.kept=kept; d.innerHTML=`<div class="wide">${esc(kept)}</div>${remove}`; }
+  else{
+    d.innerHTML=`<div><label>Incharge of</label><select data-a="level"><option>Beat</option><option>Section</option></select></div>
+      <div><label>Range</label><select data-a="range"></select></div><div><label data-a="label"></label><select data-a="place"></select></div>${remove}`;
+    const [level,range,name]=['level','range','place'].map(a=>d.querySelector(`[data-a="${a}"]`));
+    const fill=(rangeVal,nameVal)=>{
+      const all=addPlaces(level.value), opt=(v,t,cur)=>`<option value="${esc(v)}" ${v===cur?'selected':''}>${esc(t)}</option>`;
+      const list=all.filter(p=>!rangeVal||p['Range']===rangeVal);
+      range.innerHTML=opt('','All ranges',rangeVal)+uniq(all.map(p=>p['Range'])).map(v=>opt(v,v,rangeVal)).join('');
+      name.innerHTML=opt('','— Select —',nameVal)+list.map(p=>opt(addText(p),p[level.value]+(list.some(q=>q!==p&&q[level.value]===p[level.value])?` (${p['Range']})`:''),nameVal)).join('');
+      d.querySelector('[data-a="label"]').textContent=level.value;
+    };
+    level.onchange=()=>fill(range.value,''); range.onchange=()=>fill(range.value,'');
+    name.onchange=()=>{ const p=addPlaces(level.value).find(x=>addText(x)===name.value); if(p) fill(p['Range'],name.value); };
+    if(place) level.value=addLevel(place);
+    fill(place?place['Range']:'',place?addText(place):'');
+  }
+  d.querySelector('[data-a="x"]').onclick=()=>d.remove();
+  box.appendChild(d);
+}
+/* Checks the box against the main posting. Returns {value} for the sheet, or {error}. */
+function addValue(rec){
+  const out=[];
+  for(const d of document.querySelectorAll('#addrows .addrow')){
+    const v=d.dataset.kept || d.querySelector('[data-a="place"]').value;
+    if(!v) return { error:'Select the beat or section, or remove the empty line' };
+    if(out.includes(v)) return { error:`${v} is added twice` };
+    const m=readAdd(v)[0].matches;
+    if(m.length===1 && isMainPost(m[0],rec)) return { error:`${v} is already the main posting of this officer` };
+    out.push(v);
+  }
+  return { value:out.join('; ') };
 }
 function cascade(changed,initial,autofill){
   /* Faceted cascade: each dropdown offers only the values that fit every other choice,
@@ -1225,6 +1322,7 @@ async function submitForm(){
   if(!rec['Designation']) errs['Designation']='Select a designation';
   if(S.data.headers.includes('Place of working') && !rec['Place of working']) errs['Place of working']='Select place of working';
   if(rec['Mobile No'] && !/^[6-9]\d{9}$/.test(rec['Mobile No'])) errs['Mobile No']='Enter a valid 10-digit mobile number';
+  if(document.getElementById('addrows')){ const a=addValue(rec); if(a.error) errs[ADD_COL]=a.error; else rec[ADD_COL]=a.value; }
   const joinInput=f.querySelector(`[name="${JOIN_COL}"]`);
   if(joinInput){
     const iso=rec[JOIN_COL];

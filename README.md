@@ -24,6 +24,10 @@ reading and writing, and it also summarises the M-STrIPES "Patrol details" sheet
 5. **Add Employee**: the dropdowns come from the `categries` tab. Typing a name suggests M-STrIPES officers and fills
    in the Designation and Range. A photo is saved to Google Drive, and the row is written to the sheet with the next ID No.
    **Date of joining present post** is available for every category and is saved as dd-mm-yyyy.
+   **Additional incharge** (Regular employees) holds the other beats or sections an officer looks after, one or more.
+   Reports count each officer once, at the main posting; a separate report lists the officers with additional incharge.
+   They are kept in one cell, each with its full place and separated by `;`:
+   `Bollaram Beat, Chintapally (W) Section, Kollapur Range, Achampet Division; Lingal Section, Lingal Range, Achampet Division`.
    A new employee who is already saved is refused, and the matching record is shown.
 6. **Import / Export**: download a blank Excel format or all records, and add many employees from an .xlsx or CSV file.
    The file is checked before anything is saved. Duplicates (same Employee ID, EPF No or Mobile No, or the same name and
@@ -50,7 +54,7 @@ If you change `Code.gs` later, use **Deploy → Manage deployments → Edit (pen
 This keeps the URL the same.
 
 ## Notes
-- `getDirectory` in `Code.gs` gives the ATR-DBMS app and the Live Tracker only name, designation, place of working and photo.
+- `getDirectory` in `Code.gs` gives the ATR-DBMS app and the Live Tracker only name, designation, place of working, additional incharge and photo.
   It works without the passcode; every other action needs it.
 - To change the passcode, change the value of `PASSCODE` in the script properties. It works at once, with no new
   deployment, and every device is asked for the new passcode.
