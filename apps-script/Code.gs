@@ -122,6 +122,8 @@ function getAppData_() {
 /**
  * Read-only staff list for the ATR-DBMS app (first login) and the Employee Live Tracker.
  * Only name, designation, category (Regular / Outsourcing), place of working and photo: never mobile, EPF or other details.
+ * "additional" lists the beats and sections an officer looks after besides the main posting, for the fire alerts:
+ * [{division, range, section, beat}], beat is '' for an additional section. The other keys are the main posting only.
  * "posts" is the list of designations and places from the categries tab.
  */
 function getDirectory_() {
@@ -134,10 +136,23 @@ function getDirectory_() {
     employees: readTable_(ss.getSheetByName(DATA_SHEET)).rows.filter(function (r) { return r['Name']; }).map(function (r) {
       const o = place(r);
       o.id = r['ID No'] || ''; o.name = r['Name']; o.photo = r['Photo'] || ''; o.category = r['Category'] || '';
+      o.additional = additional_(r['Additional incharge']);
       return o;
     }),
     posts: readTable_(ss.getSheetByName(MASTER_SHEET)).rows.map(place)
   };
+}
+
+/** "Bollaram Beat, Chintapally (W) Section, Kollapur Range, Achampet Division; ..." as a list of places. */
+function additional_(text) {
+  return String(text || '').split(/[;\n]/).map(function (item) {
+    const p = { division: '', range: '', section: '', beat: '' };
+    item.split(',').forEach(function (part) {
+      const m = part.trim().match(/^(.+?)\s+(beat|section|range|division)$/i);
+      if (m) p[m[2].toLowerCase()] = m[1];
+    });
+    return p;
+  }).filter(function (p) { return p.beat || p.section; });
 }
 
 function photoFolder_() {
