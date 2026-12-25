@@ -180,7 +180,26 @@ let keptOnPhone = false;
 const KEPT_MSG = 'No internet: kept on this phone. It is sent to the Google Sheet when the internet is back.';
 function passKey(){ try{ return localStorage.getItem('atr_emp_key')||''; }catch(e){ return ''; } }
 function api(fn, ...args){ return apiWithKey(passKey(), fn, ...args); }
-async function apiWithKey(key, fn, ...args){
+async function apiWithKey(key, fn, ...args){ return fullPosts(await callApi(key, fn, ...args.map(shortPosts))); }
+
+/* The sheet, the ATR-DBMS app and M-STrIPES keep these posts as short codes. This site shows the full names:
+   codes are changed to names when data arrives, and back to codes when a record is saved. */
+const POST_NAMES = { FDO:'Forest Divisional Officer', FRO:'Forest Range Officer', DyRO:'Deputy Range Officer',
+  FSO:'Forest Section Officer', FBO:'Forest Beat Officer' };
+const FULL_POST = new Map(Object.entries(POST_NAMES).map(([code,name])=>[code.toLowerCase(),name]));
+const POST_CODE = new Map(Object.entries(POST_NAMES).map(([code,name])=>[name.toLowerCase(),code]));
+const swapPost = (map,d) => map.get(String(d||'').trim().toLowerCase()) || d;
+function fullPosts(data){
+  if(!data) return data;
+  [...(data.employees||[]),...(data.master||[])].forEach(r=>{ r['Designation']=swapPost(FULL_POST,r['Designation']); });
+  (data.officers||[]).forEach(o=>{ o.desig=swapPost(FULL_POST,o.desig); });
+  return data;
+}
+function shortPosts(arg){   // one record or a list of records; anything else is left alone
+  if(Array.isArray(arg)) return arg.map(shortPosts);
+  return arg && arg['Designation'] ? {...arg,'Designation':swapPost(POST_CODE,arg['Designation'])} : arg;
+}
+async function callApi(key, fn, ...args){
   if (window.MOCK_API) return window.MOCK_API[fn](...args);
   let res;
   if (API_URL) {
@@ -209,7 +228,7 @@ function esc(s){ return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&
 function uniq(a){ return [...new Set(a.filter(v=>v!==''&&v!=null))].sort((x,y)=>String(x).localeCompare(String(y),undefined,{numeric:true})); }
 /* Cadre order used wherever designations are listed. Other posts follow, A to Z. */
 const CADRE = ['Field Director','District Forest Officer','Administrative Officer','Technical Officer','Technical Assistant','Senior Assistant','Junior Assistant',
-  'FDO','FRO','DyRO','FSO','FBO','Office subordinate','Driver','Sweeper','Night watchmen'].map(d=>d.toLowerCase());
+  'Forest Divisional Officer','Forest Range Officer','Deputy Range Officer','Forest Section Officer','Forest Beat Officer','Office subordinate','Driver','Sweeper','Night watchmen'].map(d=>d.toLowerCase());
 const cadreRank = d => (CADRE.indexOf(String(d||'').trim().toLowerCase())+1) || 99;
 const byCadre = (a,b) => cadreRank(a)-cadreRank(b) || String(a).localeCompare(String(b),undefined,{numeric:true});
 function uniqFor(col,a){ const u=uniq(a); return col==='Designation' ? u.sort(byCadre) : u; }
