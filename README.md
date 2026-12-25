@@ -10,6 +10,7 @@ reading and writing, and it also summarises the M-STrIPES "Patrol details" sheet
 1. **Choose a category**: Regular or Outsourcing (taken from the `categries` tab).
 2. **Dashboard & Reports**: summary tiles, charts (designation, range, division, place of working),
    Designation × Division and Designation × Range reports, and posts listed vs employees entered.
+   Designations are always listed in cadre order (`CADRE` in `index.html`); posts not named there follow A to Z.
 3. **M-STrIPES link** (matched on Name + Designation, with FBO = Forest Beat Officer, FSO, FRO, DyRO):
    patrols, days, km, observations and last patrol date for each employee, plus a list of officers who appear
    in M-STrIPES but are not yet in the employee database, each with an **Add** button.
