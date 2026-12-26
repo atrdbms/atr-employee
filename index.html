@@ -97,6 +97,9 @@
   .addrow{display:flex;gap:10px;align-items:flex-end;flex-wrap:wrap;margin-bottom:10px}
   .addrow>div{flex:1 1 170px;max-width:320px}
   .addrow>.wide{flex:1 1 320px;max-width:none;align-self:center}
+  .addrow>.note{flex:1 1 100%;max-width:none;font-size:13px;font-weight:600;color:#7a5a00}
+  .addrow>.note:empty{display:none}
+  .addrow>.note.bad{color:var(--danger)}
   .addrow label{display:block;font-size:12px;font-weight:600;color:var(--ink-2);margin-bottom:3px}
   .req::after{content:" *";color:var(--danger)}
   .photobtns{display:flex;gap:8px;flex-wrap:wrap}
@@ -170,7 +173,7 @@ const LEVELS = ['Designation','Place of working','Circle','District','Division',
 const FILTER_COLS = ['Designation','Place of working','District','Division','Range','Section','Beat','Basecamp','Scheme'];
 /* Columns not used for a category: hidden on the site, values already in the sheet are kept. */
 const HIDDEN_COLS = { 'Regular':['Scheme'], 'Outsourcing':['Additional incharge'] };
-/* Beats and sections an officer looks after besides the main posting. One cell holds them all, each with its full place:
+/* Beats, sections and (Forest Range Officers only) ranges an officer looks after besides the main posting. One cell holds them all, each with its full place:
    "Bollaram Beat, Chintapally (W) Section, Kollapur Range, Achampet Division; Lingal Section, Lingal Range, Achampet Division".
    Reports and post counts use the main posting only, so nobody is counted twice. */
 const ADD_COL = 'Additional incharge';
@@ -386,27 +389,47 @@ function categories(){
 }
 /* ---------- additional incharge ---------- */
 const addText = p => ADD_LEVELS.filter(l=>p[l]).map(l=>`${p[l]} ${l}`).join(', ');
-const addLevel = p => p['Beat']?'Beat':'Section';
-/* Every beat, or every section, of the posts list: [{Beat,Section,Range,Division}] */
+const addLevel = p => p['Beat']?'Beat':p['Section']?'Section':'Range';
+const RANGE_OFFICER = 'Forest Range Officer';
+const isPost = (a,b) => placeKey(a)===placeKey(b);
+/* Every beat, every section, or every range with a range officer, of the posts list: [{Beat,Section,Range,Division}] */
 function addPlaces(level){
   const seen=new Map();
-  S.data.master.forEach(r=>{ if(!r[level]) return;
-    const p={ 'Beat':level==='Beat'?r['Beat']:'', 'Section':r['Section'], 'Range':r['Range'], 'Division':r['Division'] };
+  S.data.master.forEach(r=>{ if(!r[level] || level==='Range' && !isPost(r['Designation'],RANGE_OFFICER)) return;
+    const p={ 'Beat':level==='Beat'?r['Beat']:'', 'Section':level==='Range'?'':r['Section'], 'Range':r['Range'], 'Division':r['Division'] };
     seen.set(addText(p),p); });
   return [...seen.values()].sort((a,b)=>a[level].localeCompare(b[level],undefined,{numeric:true}));
 }
+/* "Bollaram Beat, Kollapur Range" -> {Beat:'Bollaram', Range:'Kollapur'}; null when a part is not a beat, section, range or division */
+function addParts(text){
+  const p={};
+  for(const part of text.split(',')){ const m=part.trim().match(/^(.+?)\s+(beat|section|range|division)$/i); if(!m) return null; p[ADD_LEVELS.find(l=>l.toLowerCase()===m[2].toLowerCase())]=m[1]; }
+  return p;
+}
+const addItems = v => String(v||'').split(/[;\n]/).map(x=>x.trim()).filter(Boolean);
 /* Reads the cell. Each item: {text, matches:[places of the posts list]}; exactly one match means the place is known.
    A shorter text such as "Bollaram Beat, Kollapur Range" is accepted when only one place fits. */
 function readAdd(v){
-  return String(v||'').split(/[;\n]/).map(x=>x.trim()).filter(Boolean).map(text=>{
-    const want={}; let ok=true;
-    text.split(',').forEach(part=>{ const m=part.trim().match(/^(.+?)\s+(beat|section|range|division)$/i); if(m) want[ADD_LEVELS.find(l=>l.toLowerCase()===m[2].toLowerCase())]=m[1]; else ok=false; });
-    const level=want['Beat']?'Beat':want['Section']?'Section':'';
-    return { text, matches: ok&&level ? addPlaces(level).filter(p=>ADD_LEVELS.every(l=>!want[l] || placeKey(want[l])===placeKey(p[l]))) : [] };
+  return addItems(v).map(text=>{
+    const want=addParts(text), level=want&&ADD_LEVELS.slice(0,3).find(l=>want[l]);
+    return { text, matches: level ? addPlaces(level).filter(p=>ADD_LEVELS.every(l=>!want[l] || placeKey(want[l])===placeKey(p[l]))) : [] };
   });
 }
 /* Is this place the employee's own main posting? */
 const isMainPost = (p,r) => ADD_LEVELS.every(l=>placeKey(p[l])===placeKey(r[l]));
+/* The same place, also when one of the two is written shorter (without its section, range or division). */
+function samePlace(a,b){
+  return addLevel(a)===addLevel(b) && placeKey(a[addLevel(a)])===placeKey(b[addLevel(b)]) && ADD_LEVELS.every(l=>!a[l] || !b[l] || placeKey(a[l])===placeKey(b[l]));
+}
+const everyone = data => data.everyone||data.employees;   // the whole list, also when the page shows only the officer's own area
+const officerText = r => `${r['Name']}, ${r['Designation']}${r['ID No']?` (ID No ${r['ID No']})`:''}`;
+/* The officer in the list who already has this place as additional incharge */
+const addHolder = (place,list) => list.find(r=>addItems(r[ADD_COL]).some(t=>{ const q=addParts(t); return q && samePlace(place,q); }));
+const doubleAdd = (place,r) => `Double entry: ${addText(place)} is already additional incharge of ${officerText(r)}`;
+/* The regular officer posted at this place: beat officer, section or deputy range officer, range officer */
+const PLACE_POSTS = { 'Beat':['Forest Beat Officer'], 'Section':['Forest Section Officer','Deputy Range Officer'], 'Range':[RANGE_OFFICER] };
+const placeOfficer = (place,list) => list.find(r=>PLACE_POSTS[addLevel(place)].some(d=>isPost(d,r['Designation'])) && isMainPost(place,r));
+const hasOfficer = (place,r) => `${addText(place)} has its own regular officer: ${officerText(r)}`;
 const catEmployees = () => S.data.employees.filter(r=>r['Category']===S.cat);
 const isHidden = (c,cat=S.cat) => (HIDDEN_COLS[cat]||[]).includes(c);
 const visibleHeaders = cat => S.data.headers.filter(c=>!isHidden(c,cat));
@@ -957,7 +980,7 @@ function checkRecord(rec,cat){
   }
   if(rec[ADD_COL]){
     const items=readAdd(rec[ADD_COL]), bad=items.filter(x=>x.matches.length!==1);
-    bad.forEach(x=>errs.push(`${ADD_COL} "${x.text}" ${x.matches.length?'fits more than one place. Add the range':'is not a beat or section in the posts list. Write it like "Bollaram Beat, Kollapur Range"'}`));
+    bad.forEach(x=>errs.push(`${ADD_COL} "${x.text}" ${x.matches.length?'fits more than one place. Add the range':'is not a beat, section or range in the posts list. Write it like "Bollaram Beat, Kollapur Range"'}`));
     if(!bad.length) rec[ADD_COL]=uniq(items.map(x=>addText(x.matches[0]))).join('; ');
   }
   const levels=LEVELS.filter(l=>S.data.headers.includes(l));
@@ -973,6 +996,8 @@ function checkRecord(rec,cat){
     }
     rec[l]=next[0][l]; posts=next;
   }
+  if(rec[ADD_COL] && rec['Designation'] && !isPost(rec['Designation'],RANGE_OFFICER) && addItems(rec[ADD_COL]).some(t=>{ const q=addParts(t); return q && addLevel(q)==='Range'; }))
+    errs.push(`${ADD_COL}: only a ${RANGE_OFFICER} can have a range`);
   if(fits && rec['Designation']){
     // fill a blank level only when every matching post has the same value
     levels.forEach(l=>{ if(!rec[l] && posts.length && posts.every(r=>r[l]===posts[0][l])) rec[l]=posts[0][l]; });
@@ -996,7 +1021,8 @@ function readRows(sheets){
   }
   throw new Error('Could not find the heading row. The file needs at least the columns Name and Designation. Download the blank format and use its headings.');
 }
-/* Splits rows into new / dup / bad against the sheet and against earlier rows of the same file. */
+/* Splits rows into new / dup / bad against the sheet and against earlier rows of the same file. A new row whose additional
+   incharge is already with another officer is bad; one whose place has its own regular officer is new, with a note. */
 function classify(imp){
   const accepted=[];
   imp.rows.forEach(x=>{
@@ -1005,7 +1031,13 @@ function classify(imp){
     x.status=d||f?'dup':'new';
     x.why=d?d.why:f?f.why:'';
     x.match=d?`Already saved: ID No ${d.r['ID No']}, ${d.r['Name']}, ${d.r['Designation']} (${d.r['Category']})`:f?`Row ${accepted.find(a=>a.rec===f.r).line} of this file: ${f.r['Name']}, ${f.r['Designation']}`:'';
-    if(x.status==='new') accepted.push(x);
+    if(x.status!=='new') return;
+    const saved=everyone(S.data), places=addItems(x.rec[ADD_COL]).map(addParts).filter(Boolean);
+    const twice=places.map(p=>{ const r=addHolder(p,saved), a=r?null:accepted.find(a=>addHolder(p,[a.rec]));
+      return r?doubleAdd(p,r):a?`${doubleAdd(p,a.rec)}, row ${a.line} of this file`:''; }).filter(Boolean);
+    if(twice.length){ x.status='bad'; x.why=twice.join('; '); return; }
+    x.note=places.map(p=>{ const r=placeOfficer(p,saved); return r?hasOfficer(p,r):''; }).filter(Boolean).join('; ');
+    accepted.push(x);
   });
 }
 async function importFile(file){
@@ -1084,7 +1116,7 @@ function renderImport(){
         ${imp.running?'':'<button class="btn ghost" onclick="S.imp=null;render()">Clear</button>'}</div>`:''}</div>`:''}
     ${table('impdup','Duplicate records','These rows are not added because the employee is already saved, or appears earlier in the same file.',dup,[['Reason','why',140],['Matches','match',260]])}
     ${table('impbad','Needs correction','Correct these rows in the file and import it again. Rows already added will be listed as duplicates.',bad,[['Problem','why',280]])}
-    ${table('impnew','New employees','Not saved yet.',add,[])}
+    ${table('impnew','New employees','Not saved yet.',add,add.some(x=>x.note)?[['Please check','note',260]]:[])}
     ${table('impadded','Added','Saved to the Google Sheet.',added,[])}`;
   const f=document.getElementById('impfile');
   f.onchange=()=>{ if(f.files[0]) importFile(f.files[0]); };
@@ -1151,9 +1183,9 @@ function renderForm(){
         <div class="form" id="levels">${LEVELS.filter(has).map(l=>`<div><label class="${l==='Designation'||l==='Place of working'?'req':''}">${esc(l)}</label><select name="${esc(l)}" data-level="${esc(l)}"></select><div class="err" data-err="${esc(l)}"></div></div>`).join('')}</div>
       </fieldset>
       ${has(ADD_COL)?`<fieldset id="addbox"><legend>Additional incharge (only if any)</legend>
-        <div class="muted" style="font-size:12px;margin-bottom:10px">For an officer who also looks after another beat or section. The main posting above does not change.</div>
+        <div class="muted" style="font-size:12px;margin-bottom:10px">For an officer who also looks after another beat or section. A range can be given only to a Forest Range Officer. The main posting above does not change.</div>
         <div id="addrows"></div>
-        <button type="button" class="btn ghost small" onclick="addRow()">+ Add beat / section</button>
+        <button type="button" class="btn ghost small" onclick="addRow()">+ Add additional incharge</button>
         <div class="err" data-err="${ADD_COL}"></div>
       </fieldset>`:''}
       <fieldset><legend>Employee details</legend>
@@ -1191,15 +1223,17 @@ function renderForm(){
   ['photofile','photocam'].forEach(id=>{ const pf=document.getElementById(id);
     if(pf) pf.onchange=()=>{ if(pf.files[0]){ resizePhoto(pf.files[0]); document.getElementById('photoname').textContent='Selected: '+pf.files[0].name+' (saved when you click Save)'; } }; });
 }
-/* One line of the "Additional incharge" box: beat or section, its range, its name.
+/* One line of the "Additional incharge" box: beat, section or range, its range, its name.
+   A range is offered to a Forest Range Officer only.
    kept = text already in the sheet that is not in the posts list; it is shown and saved back unchanged. */
 function addRow(place,kept){
   const box=document.getElementById('addrows'), d=document.createElement('div'); d.className='addrow';
   const remove='<button type="button" class="btn danger small" data-a="x">Remove</button>';
   if(kept){ d.dataset.kept=kept; d.innerHTML=`<div class="wide">${esc(kept)}</div>${remove}`; }
   else{
-    d.innerHTML=`<div><label>Incharge of</label><select data-a="level"><option>Beat</option><option>Section</option></select></div>
-      <div><label>Range</label><select data-a="range"></select></div><div><label data-a="label"></label><select data-a="place"></select></div>${remove}`;
+    d.innerHTML=`<div><label>Incharge of</label><select data-a="level"><option>Beat</option><option>Section</option><option>Range</option></select></div>
+      <div data-a="rangebox"><label>Range</label><select data-a="range"></select></div><div><label data-a="label"></label><select data-a="place"></select></div>${remove}
+      <div class="note" role="status"></div>`;
     const [level,range,name]=['level','range','place'].map(a=>d.querySelector(`[data-a="${a}"]`));
     const fill=(rangeVal,nameVal)=>{
       const all=addPlaces(level.value), opt=(v,t,cur)=>`<option value="${esc(v)}" ${v===cur?'selected':''}>${esc(t)}</option>`;
@@ -1207,27 +1241,57 @@ function addRow(place,kept){
       range.innerHTML=opt('','All ranges',rangeVal)+uniq(all.map(p=>p['Range'])).map(v=>opt(v,v,rangeVal)).join('');
       name.innerHTML=opt('','— Select —',nameVal)+list.map(p=>opt(addText(p),p[level.value]+(list.some(q=>q!==p&&q[level.value]===p[level.value])?` (${p['Range']})`:''),nameVal)).join('');
       d.querySelector('[data-a="label"]').textContent=level.value;
+      d.querySelector('[data-a="rangebox"]').style.display=level.value==='Range'?'none':'';
+      checkAddRows();
     };
-    level.onchange=()=>fill(range.value,''); range.onchange=()=>fill(range.value,'');
+    level.onchange=()=>fill(level.value==='Range'?'':range.value,''); range.onchange=()=>fill(range.value,'');
     name.onchange=()=>{ const p=addPlaces(level.value).find(x=>addText(x)===name.value); if(p) fill(p['Range'],name.value); };
     if(place) level.value=addLevel(place);
     fill(place?place['Range']:'',place?addText(place):'');
   }
   d.querySelector('[data-a="x"]').onclick=()=>d.remove();
   box.appendChild(d);
+  checkAddRows();
+}
+/* Everyone except the officer being edited */
+const otherStaff = data => everyone(data).filter(r=>!S.editing || r['ID No']!==S.editing['ID No']);
+const rowPlace = d => { const m=d.dataset.kept?[]:addPlaces(d.querySelector('[data-a="level"]').value).filter(p=>addText(p)===d.querySelector('[data-a="place"]').value); return m[0]; };
+/* Shows under each line whether another officer already has the place, or it has its own regular officer. */
+function checkAddRows(){
+  const post=document.querySelector('#levels select[data-level="Designation"]'), others=otherStaff(S.data);
+  document.querySelectorAll('#addrows .addrow').forEach(d=>{
+    const note=d.querySelector('.note'); if(!note) return;
+    const level=d.querySelector('[data-a="level"]'), range=[...level.options].find(o=>o.value==='Range');
+    range.hidden=range.disabled=!isPost(post&&post.value,RANGE_OFFICER) && level.value!=='Range';
+    const p=rowPlace(d), holder=p&&addHolder(p,others), officer=p&&!holder&&placeOfficer(p,others);
+    note.classList.toggle('bad',!!holder);
+    note.textContent=holder?doubleAdd(p,holder):officer?`⚠ ${hasOfficer(p,officer)}. You can still save, if this officer also looks after it.`:'';
+  });
+}
+/* A place added now that another officer already has: the message, or ''. A place this officer had before is not refused. */
+function addTaken(value,data){
+  const before=S.editing?addItems(S.editing[ADD_COL]).map(addParts).filter(Boolean):[];
+  for(const p of addItems(value).map(addParts)){
+    const r=p && !before.some(q=>samePlace(p,q)) && addHolder(p,otherStaff(data));
+    if(r) return doubleAdd(p,r);
+  }
+  return '';
 }
 /* Checks the box against the main posting. Returns {value} for the sheet, or {error}. */
 function addValue(rec){
   const out=[];
   for(const d of document.querySelectorAll('#addrows .addrow')){
     const v=d.dataset.kept || d.querySelector('[data-a="place"]').value;
-    if(!v) return { error:'Select the beat or section, or remove the empty line' };
+    if(!v) return { error:'Select the beat, section or range, or remove the empty line' };
     if(out.includes(v)) return { error:`${v} is added twice` };
+    const q=addParts(v);
+    if(q && addLevel(q)==='Range' && !isPost(rec['Designation'],RANGE_OFFICER)) return { error:`Only a ${RANGE_OFFICER} can have a range as additional incharge` };
     const m=readAdd(v)[0].matches;
     if(m.length===1 && isMainPost(m[0],rec)) return { error:`${v} is already the main posting of this officer` };
     out.push(v);
   }
-  return { value:out.join('; ') };
+  const value=out.join('; '), taken=addTaken(value,S.data);
+  return taken ? { error:taken } : { value };
 }
 function cascade(changed,initial,autofill){
   /* Faceted cascade: each dropdown offers only the values that fit every other choice,
@@ -1256,6 +1320,7 @@ function cascade(changed,initial,autofill){
     sel[l].innerHTML = opts.length? `<option value="">— Select —</option>`+opts.map(o=>`<option ${o===val[l]?'selected':''}>${esc(o)}</option>`).join('') : `<option value="">Not applicable</option>`;
     sel[l].disabled = !opts.length;
   });
+  checkAddRows();
 }
 /* Name suggestions from M-STrIPES: choosing one fills Designation (and Range when it is in the master list). */
 function attachNameList(){
@@ -1351,10 +1416,14 @@ async function submitForm(){
   if(formPhoto) rec._photoData=formPhoto;
   const btn=document.getElementById('savebtn'); btn.disabled=true; btn.textContent='Saving…';
   try{
+    if(rec[ADD_COL] && rec[ADD_COL]!==(S.editing&&S.editing[ADD_COL])){   // someone else may have saved the same place after this page was opened
+      const taken=addTaken(rec[ADD_COL],await api('getAppData'));
+      if(taken){ document.querySelector(`[data-err="${ADD_COL}"]`).textContent=taken; throw new Error('Double entry, not saved. See Additional incharge'); }
+    }
     S.data=await api('saveEmployee',rec);
     toast(keptOnPhone?KEPT_MSG:S.editing?'Employee updated':'Employee saved to Google Sheet');
     S.editing=null; S.tab='records'; render();
-  }catch(e){ toast(e.message||String(e),true); btn.disabled=false; btn.textContent='Save employee'; }
+  }catch(e){ toast(e.message||String(e),true); btn.disabled=false; btn.textContent=S.editing?'Update employee':'Save employee'; }
 }
 
 reload();

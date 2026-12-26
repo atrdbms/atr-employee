@@ -122,8 +122,8 @@ function getAppData_() {
 /**
  * Read-only staff list for the ATR-DBMS app (first login) and the Employee Live Tracker.
  * Only name, designation, category (Regular / Outsourcing), place of working and photo: never mobile, EPF or other details.
- * "additional" lists the beats and sections an officer looks after besides the main posting, for the fire alerts:
- * [{division, range, section, beat}], beat is '' for an additional section. The other keys are the main posting only.
+ * "additional" lists the beats, sections and ranges an officer looks after besides the main posting, for the fire alerts:
+ * [{division, range, section, beat}], beat is '' for an additional section, section too for an additional range. The other keys are the main posting only.
  * "posts" is the list of designations and places from the categries tab.
  */
 function getDirectory_() {
@@ -152,7 +152,7 @@ function additional_(text) {
       if (m) p[m[2].toLowerCase()] = m[1];
     });
     return p;
-  }).filter(function (p) { return p.beat || p.section; });
+  }).filter(function (p) { return p.beat || p.section || p.range; });
 }
 
 function photoFolder_() {
