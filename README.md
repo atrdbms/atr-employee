@@ -25,6 +25,9 @@ reading and writing, and it also summarises the M-STrIPES "Patrol details" sheet
    in the Designation and Range. A photo is saved to Google Drive, and the row is written to the sheet with the next ID No.
    **Date of joining present post** is available for every category and is saved as dd-mm-yyyy.
    **Additional incharge** (Regular employees) holds the other beats or sections an officer looks after, one or more.
+   A range can be given only to a Forest Range Officer. A place that another officer already has as additional incharge is
+   refused as a double entry, with that officer's name; a place with its own regular officer is allowed, with a warning.
+   The import follows the same rules.
    Reports count each officer once, at the main posting; a separate report lists the officers with additional incharge.
    They are kept in one cell, each with its full place and separated by `;`:
    `Bollaram Beat, Chintapally (W) Section, Kollapur Range, Achampet Division; Lingal Section, Lingal Range, Achampet Division`.
