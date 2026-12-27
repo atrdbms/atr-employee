@@ -1408,7 +1408,8 @@ function addValue(rec){
     const q=addParts(v);
     if(q && addLevel(q)==='Range' && !canHoldRange(rec['Designation'])) return { error:`Only a ${RANGE_HOLDERS.join(' or ')} can have a range as additional incharge` };
     const m=readAdd(v)[0].matches;
-    if(m.length===1 && isMainPost(m[0],rec)) return { error:`${v} is already the main posting of this officer` };
+    /* a Deputy Range Officer posted at a range office can also be in charge of that range */
+    if(m.length===1 && isMainPost(m[0],rec) && (addLevel(m[0])!=='Range' || isPost(rec['Designation'],RANGE_OFFICER))) return { error:`${v} is already the main posting of this officer` };
     out.push(v);
   }
   const value=out.join('; '), taken=addTaken(value,S.data);
