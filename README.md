@@ -13,6 +13,9 @@ reading and writing, and it also summarises the M-STrIPES "Patrol details" sheet
    Designations are always listed in cadre order, one for Regular and one for Outsourcing (`CADRE` in `index.html`); posts not named there follow A to Z.
    Click a number of employees (or a chart bar) to open exactly those employees in Employee Records; **Back to report** returns.
    The sheet keeps FDO, FRO, DyRO, FSO and FBO as short codes; the site shows them in full (`POST_NAMES`).
+   **Filled & Vacant** tab (Regular): how many divisions, ranges, sections and beats are filled and vacant, division wise and range wise,
+   with the list of places (Excel and print). Places come from the `categries` tab. A place is filled when its own officer has it as the
+   main posting (range: FRO, section: FSO or DyRO, beat: FBO); additional incharge is shown but does not fill it.
 3. **M-STrIPES link** (matched on Name + Designation, with FBO = Forest Beat Officer, FSO, FRO, DyRO):
    patrols, days, km, observations and last patrol date for each employee, plus a list of officers who appear
    in M-STrIPES but are not yet in the employee database, each with an **Add** button.

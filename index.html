@@ -87,6 +87,22 @@
   @media print{ .numlink{color:inherit;text-decoration:none} }
   td img.ph{width:36px;height:36px;border-radius:50%;object-fit:cover;border:1px solid var(--line)}
   .noph{width:36px;height:36px;border-radius:50%;background:var(--green-100);display:inline-grid;place-items:center;color:var(--green-800);font-weight:700}
+  /* ---------- filled and vacant ---------- */
+  .placelink{border:0;background:none;padding:2px 4px;margin:-2px -4px;font:inherit;color:var(--green-700);cursor:pointer;text-decoration:underline;text-underline-offset:3px}
+  .placelink:hover{background:var(--green-100);border-radius:4px}
+  .placelink.vacant{color:var(--danger);font-weight:700}
+  .placelink.vacant:hover{background:#fdecea}
+  .kpi .fv{display:flex;gap:14px;margin-top:4px;font-size:13px;font-weight:600;color:var(--ink-2)}
+  .st{display:inline-block;border-radius:999px;padding:2px 10px;font-size:12px;font-weight:700;background:var(--green-100);color:var(--green-800)}
+  .st.vacant{background:#fdecea;color:var(--danger)}
+  .fvt th{position:static;cursor:default}
+  .fvt .grp{text-align:center}
+  .fvt .gl{border-left:1px solid var(--line)}
+  .fvt tr.div td{background:var(--green-50);font-weight:700}
+  .fvt tr.rng td:first-child{padding-left:26px}
+  .fvt td:first-child,.fvt thead tr:first-child th:first-child{position:sticky;left:0;z-index:1;background:#fff}
+  .fvt thead tr:first-child th:first-child,.fvt tfoot td:first-child,.fvt tr.div td:first-child{background:var(--green-50)}
+  @media print{ .placelink{color:inherit;text-decoration:none} .fvpage .tablewrap{max-height:none!important;overflow:visible} .fvpage .card{break-inside:auto} .fvpage td,.fvpage th{white-space:normal;padding:4px 6px} }
   .pager{display:flex;gap:6px;align-items:center;justify-content:flex-end;margin-top:10px}
   .empty{padding:40px;text-align:center;color:var(--muted)}
   /* ---------- form ---------- */
@@ -248,7 +264,7 @@ async function callApi(key, fn, ...args){
 /* ================================================================
    State
    ================================================================ */
-const S = { data:null, cat:null, tab:'dashboard', filters:{}, search:'', page:1, sort:{col:'ID No',dir:1}, editing:null, prefill:null, imp:null, charts:[] };
+const S = { data:null, cat:null, tab:'dashboard', filters:{}, search:'', places:{status:'Vacant'}, page:1, sort:{col:'ID No',dir:1}, editing:null, prefill:null, imp:null, charts:[] };
 
 function esc(s){ return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
 function uniq(a){ return [...new Set(a.filter(v=>v!==''&&v!=null))].sort((x,y)=>String(x).localeCompare(String(y),undefined,{numeric:true})); }
@@ -452,11 +468,12 @@ function render(){
     <div class="tabs">
       <button class="tab ${S.tab==='dashboard'?'active':''}" onclick="setTab('dashboard')">Dashboard &amp; Reports</button>
       <button class="tab ${S.tab==='records'?'active':''}" onclick="setTab('records')">Employee Records</button>
+      ${hasPlaces()?`<button class="tab ${S.tab==='places'?'active':''}" onclick="setTab('places')">Filled &amp; Vacant</button>`:''}
       <button class="tab ${S.tab==='form'?'active':''}" onclick="setTab('form')">${S.editing?'Edit Employee':'+ Add Employee'}</button>
       <button class="tab ${S.tab==='import'?'active':''}" onclick="setTab('import')">⇅ Import / Export</button>
     </div>
     <div id="tabbody"></div>`;
-  if(S.tab==='form') renderForm(); else if(S.tab==='import') renderImport(); else { renderFilters(); S.tab==='dashboard'?renderDashboard():renderRecords(); }
+  if(S.tab==='form') renderForm(); else if(S.tab==='import') renderImport(); else if(S.tab==='places') renderPlaces(); else { renderFilters(); S.tab==='dashboard'?renderDashboard():renderRecords(); }
 }
 
 /* ================================================================
@@ -470,7 +487,7 @@ function renderHome(){
   const total=S.data.employees.length;
   document.getElementById('app').innerHTML = `
     <div class="welcome"><div><h2>Select Employee Category</h2><div class="muted">Choose a category to view records, filters, reports and charts.</div></div>
-      <div class="muted">Total employees in database: <b style="color:var(--ink)">${total}</b></div></div>
+      <div class="muted">Total employees in database: <b style="color:var(--ink)">${total}</b>${hasPlaces('Regular')?` &nbsp;<button class="btn small noprint" onclick="openPlaces()">Filled and vacant report ›</button>`:''}</div></div>
     <div class="catgrid">${cats.map(c=>{
       const emps=S.data.employees.filter(r=>r['Category']===c);
       const posts=S.data.master.filter(r=>r['Category']===c);
@@ -698,6 +715,107 @@ function postsReport(rows,master){
     <div class="muted" style="margin:-6px 0 10px;font-size:12px">"Posts listed" counts the positions in the <i>categries</i> master tab for the selected filters.</div>
     <div class="tablewrap"><table><thead><tr><th>Designation</th><th class="num">Posts listed</th><th class="num">Employees entered</th><th class="num">Not yet entered</th><th class="num">Coverage</th></tr></thead>
     <tbody>${body}</tbody><tfoot><tr><td>Total</td><td class="num">${tp}</td><td class="num">${numLink(tf)}</td><td class="num">${tv}</td><td class="num">${tp?Math.round(Math.min(tf,tp)*100/tp)+'%':'–'}</td></tr></tfoot></table></div></div>`;
+}
+
+/* ================================================================
+   Filled and vacant report: circle, divisions, ranges, sections, beats
+   ----------------------------------------------------------------
+   The places come from the posts of the "categries" tab. A place is filled when its own regular officer has it as the
+   main posting. Additional incharge does not fill a place: it stays vacant and the officer looking after it is shown.
+   ================================================================ */
+const PLACE_LEVELS = [
+  /* one circle for the whole reserve: matched on the post alone, its Circle cell may be blank */
+  { level:'Circle', key:[], posts:['Field Director'] },
+  { level:'Division', key:['Division'], posts:['Forest Divisional Officer'] },
+  { level:'Range', key:['Division','Range'], posts:PLACE_POSTS['Range'] },
+  { level:'Section', key:['Division','Range','Section'], posts:PLACE_POSTS['Section'] },
+  { level:'Beat', key:['Division','Range','Section','Beat'], posts:PLACE_POSTS['Beat'] },
+];
+const placeRows = cat => S.data.master.filter(r=>r['Category']===cat && PLACE_LEVELS.some(L=>L.posts.some(d=>isPost(d,r['Designation']))));
+const hasPlaces = (cat=S.cat) => placeRows(cat).length>0;
+/* {list:[{level, name, Circle…Beat, officers, addl, status}], outside:[officers of these posts not at any listed place]} */
+function placeStatus(){
+  const posts=placeRows(S.cat), all=everyone(S.data).filter(r=>r['Category']===S.cat), placed=new Set(), list=[];
+  const keyOf=(L,r)=>L.key.map(k=>placeKey(r[k])).join('|');
+  PLACE_LEVELS.forEach(L=>{
+    const isL=r=>L.posts.some(d=>isPost(d,r['Designation'])), at=new Map(), seen=new Set();
+    all.filter(isL).forEach(r=>{ const k=keyOf(L,r); if(!at.has(k)) at.set(k,[]); at.get(k).push(r); });
+    posts.filter(r=>isL(r) && (r[L.level] || L.level==='Circle')).forEach(r=>{
+      const k=keyOf(L,r); if(seen.has(k)) return; seen.add(k);
+      const officers=at.get(k)||[]; officers.forEach(o=>placed.add(o));
+      const p={ level:L.level, name:r[L.level]||'Circle office', officers, status:officers.length?'Filled':'Vacant' };
+      LEVELS.forEach(c=>{ p[c]=L.key.includes(c)?r[c]:''; });
+      if(L.level==='Circle') p['Circle']=p.name;
+      p.addl=['Beat','Section','Range'].includes(L.level) ? all.filter(o=>addItems(o[ADD_COL]).some(t=>{ const q=addParts(t); return q && samePlace(p,q); })) : [];
+      list.push(p);
+    });
+  });
+  const mine=new Set(S.data.employees);
+  const outside=all.filter(r=>mine.has(r) && !placed.has(r) && PLACE_LEVELS.some(L=>L.posts.some(d=>isPost(d,r['Designation']))));
+  const rank=p=>PLACE_LEVELS.findIndex(L=>L.level===p.level), cmp=(a,b)=>String(a||'').localeCompare(String(b||''),undefined,{numeric:true});
+  /* each division, then its ranges, each range followed by its sections, each section by its beats */
+  list.sort((a,b)=>(a.level==='Circle'?0:1)-(b.level==='Circle'?0:1) || cmp(a['Division'],b['Division']) || cmp(a['Range'],b['Range']) || cmp(a['Section'],b['Section']) || rank(a)-rank(b) || cmp(a.name,b.name));
+  return { list, outside };
+}
+function placeCounts(list,cond){
+  const l=list.filter(p=>Object.entries(cond).every(([k,v])=>p[k]===v)), f=l.filter(p=>p.status==='Filled').length;
+  return { total:l.length, filled:f, vacant:l.length-f };
+}
+const PLACE_COLS = ['Range','Section','Beat'];
+const placeLink = (n,cond,status) => n ? `<button type="button" class="placelink${status==='Vacant'?' vacant':''}" title="Show this list" data-places="${esc(JSON.stringify({...cond,status}))}">${n}</button>` : '0';
+/* Division rows, each followed by its ranges: [{label, kind, cond}] */
+function placeGroups(list){
+  const out=[];
+  uniq(list.map(p=>p['Division'])).forEach(d=>{
+    out.push({ kind:'div', label:/division$/i.test(d)?d:d+' Division', cond:{'Division':d} });
+    uniq(list.filter(p=>p['Division']===d).map(p=>p['Range'])).forEach(r=>out.push({ kind:'rng', label:/range$/i.test(r)?r:r+' Range', cond:{'Division':d,'Range':r} }));
+  });
+  return out;
+}
+function openPlaces(){ openCat('Regular'); setTab('places'); window.scrollTo(0,0); }
+function setPlaces(o){ S.places=o; renderPlaces(); }
+document.addEventListener('click',ev=>{ const b=ev.target.closest('.placelink'); if(b){ setPlaces(JSON.parse(b.dataset.places)); document.getElementById('placelist').scrollIntoView(); } });
+const placesShown = list => list.filter(p=>['level','Division','Range','status'].every(k=>!S.places[k] || p[k]===S.places[k]));
+const officerLine = r => `${r['Name']}, ${r['Designation']}`;
+function renderPlaces(){
+  const {list,outside}=placeStatus(), F=S.places, shown=placesShown(list);
+  const cells=cond=>PLACE_COLS.map(l=>{ const c={...cond,level:l}, n=placeCounts(list,c);
+    return `<td class="num gl">${n.total}</td><td class="num">${placeLink(n.filled,c,'Filled')}</td><td class="num">${placeLink(n.vacant,c,'Vacant')}</td>`; }).join('');
+  const sel=(k,label,opts)=>`<div><label>${label}</label><select data-place="${k}"><option value="">All</option>${opts.map(o=>`<option value="${esc(o)}" ${F[k]===o?'selected':''}>${esc(o)}</option>`).join('')}</select></div>`;
+  const inDiv=list.filter(p=>!F['Division']||p['Division']===F['Division']);
+  document.getElementById('tabbody').innerHTML=`<div class="fvpage">
+    <div class="cathead noprint" style="margin:0"><span class="muted">A place is filled when its own officer is posted there. Additional incharge alone does not fill it.</span><span class="spacer" style="flex:1"></span>
+      <button class="btn ghost small" onclick="exportPlaces()">⭳ Excel</button><button class="btn ghost small" onclick="window.print()">🖶 Print</button></div>
+    <div class="printhead"><b>Filled and vacant report</b> · ${esc(S.data.loadedAt)}</div>
+    <div class="kpis">${PLACE_LEVELS.map(L=>{ const n=placeCounts(list,{level:L.level}); return n.total?`<div class="kpi"><div class="l">${L.level}s</div><div class="v">${n.total}</div>
+      <div class="fv"><span>Filled ${placeLink(n.filled,{level:L.level},'Filled')}</span><span>Vacant ${placeLink(n.vacant,{level:L.level},'Vacant')}</span></div></div>`:''; }).join('')}</div>
+    <div class="card"><h3>Division wise and range wise: filled and vacant</h3>
+      <div class="muted" style="margin:-6px 0 10px;font-size:12px">Click a number to see those places below. Range = Forest Range Officer, Section = Forest Section Officer or Deputy Range Officer, Beat = Forest Beat Officer.</div>
+      <div class="tablewrap"><table class="fvt"><thead><tr><th rowspan="2">Division / range</th>${PLACE_COLS.map(l=>`<th class="grp gl" colspan="3">${l}s</th>`).join('')}</tr>
+        <tr>${PLACE_COLS.map(()=>'<th class="num gl">Total</th><th class="num">Filled</th><th class="num">Vacant</th>').join('')}</tr></thead>
+        <tbody>${placeGroups(list).map(g=>`<tr class="${g.kind}"><td>${esc(g.label)}</td>${cells(g.cond)}</tr>`).join('')}</tbody>
+        <tfoot><tr><td>Total</td>${cells({})}</tr></tfoot></table></div></div>
+    <div class="card" id="placelist" style="margin-top:16px"><h3>List of ${F.status?F.status.toLowerCase()+' ':''}${F.level?F.level.toLowerCase()+'s':'places'}${F['Range']?', '+esc(F['Range'])+' Range':F['Division']?', '+esc(/division$/i.test(F['Division'])?F['Division']:F['Division']+' Division'):''} (${shown.length})</h3>
+      <div class="filters noprint" style="margin-bottom:12px">${sel('Division','Division',uniq(list.map(p=>p['Division'])))}${sel('Range','Range',uniq(inDiv.map(p=>p['Range'])))}${sel('level','Post of',PLACE_LEVELS.map(L=>L.level))}${sel('status','Filled or vacant',['Filled','Vacant'])}</div>
+      ${shown.length?`<div class="tablewrap" style="max-height:560px"><table><thead><tr><th class="num">Sl. No</th><th>Division</th><th>Range</th><th>Section</th><th>Beat</th><th>Post of</th><th>Status</th><th>Officer</th><th>Additional incharge</th></tr></thead><tbody>
+        ${shown.map((p,i)=>`<tr><td class="num">${i+1}</td><td>${esc(p['Division'])||esc(p['Circle'])}</td><td>${esc(p['Range'])}</td><td>${esc(p['Section'])}</td><td>${esc(p['Beat'])}</td><td>${p.level}</td><td><span class="st ${p.status.toLowerCase()}">${p.status}</span></td><td>${p.officers.map(r=>esc(officerLine(r))).join('<br>')||'–'}</td><td>${p.addl.map(r=>esc(officerLine(r))).join('<br>')||'–'}</td></tr>`).join('')}
+        </tbody></table></div>`:'<div class="muted">No places match.</div>'}</div>
+    ${outside.length?`<div class="card" style="margin-top:16px"><h3>Officers not counted above (${outside.length})</h3>
+      <div class="muted" style="margin:-6px 0 10px;font-size:12px">Their record has no section or beat, or a place that is not in the posts list. Use Edit to give the place, and that section or beat becomes filled.</div>
+      <div class="tablewrap" style="max-height:420px"><table><thead><tr><th>Name</th><th>Designation</th><th>Division</th><th>Range</th><th>Section</th><th>Beat</th><th class="noprint"></th></tr></thead><tbody>
+      ${[...outside].sort((a,b)=>byCadre(a['Designation'],b['Designation'])||String(a['Range']).localeCompare(String(b['Range']))).map(r=>`<tr><td>${esc(r['Name'])}</td><td>${esc(r['Designation'])}</td><td>${esc(r['Division'])||'–'}</td><td>${esc(r['Range'])||'–'}</td><td>${esc(r['Section'])||'–'}</td><td>${esc(r['Beat'])||'–'}</td><td class="noprint"><button class="btn ghost small" onclick="editRow(${r._row})">Edit</button></td></tr>`).join('')}
+      </tbody></table></div></div>`:''}</div>`;
+  document.querySelectorAll('[data-place]').forEach(el=>{ el.onchange=()=>{ const o={...S.places,[el.dataset.place]:el.value}; if(el.dataset.place==='Division') o['Range']=''; setPlaces(o); }; });
+}
+/* Excel: the division and range table, then the list as it is filtered on the page */
+function exportPlaces(){
+  const {list}=placeStatus(), head=[];
+  PLACE_COLS.forEach(l=>['total','filled','vacant'].forEach(k=>head.push([`${l}s ${k}`,l,k])));
+  const row=(label,cond)=>{ const o={'Division / range':label}; head.forEach(([c,l,k])=>{ o[c]=placeCounts(list,{...cond,level:l})[k]; }); return o; };
+  const cols=['Sl. No','Circle','Division','Range','Section','Beat','Post of','Status','Officer','Additional incharge'];
+  downloadXlsx(`ATR_filled_and_vacant_${stamp()}.xlsx`,[
+    { name:'Division and range wise', cols:['Division / range',...head.map(h=>h[0])], rows:[...placeGroups(list).map(g=>row(g.label,g.cond)),row('Total',{})] },
+    { name:'List', cols, rows:placesShown(list).map((p,i)=>({ ...p, 'Sl. No':i+1, 'Post of':p.level, 'Status':p.status, 'Officer':p.officers.map(officerLine).join('; '), 'Additional incharge':p.addl.map(officerLine).join('; ') })) }]);
 }
 
 /* ================================================================
