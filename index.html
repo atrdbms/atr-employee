@@ -189,7 +189,7 @@ const LEVELS = ['Designation','Place of working','Circle','District','Division',
 const FILTER_COLS = ['Designation','Place of working','District','Division','Range','Section','Beat','Basecamp','Scheme'];
 /* Columns not used for a category: hidden on the site, values already in the sheet are kept. */
 const HIDDEN_COLS = { 'Regular':['Scheme'], 'Outsourcing':['Additional incharge'] };
-/* Beats, sections and (Forest Range Officers only) ranges an officer looks after besides the main posting. One cell holds them all, each with its full place:
+/* Beats, sections and (Forest Range Officers and Deputy Range Officers only) ranges an officer looks after besides the main posting. One cell holds them all, each with its full place:
    "Bollaram Beat, Chintapally (W) Section, Kollapur Range, Achampet Division; Lingal Section, Lingal Range, Achampet Division".
    Reports and post counts use the main posting only, so nobody is counted twice. */
 const ADD_COL = 'Additional incharge';
@@ -407,6 +407,7 @@ function categories(){
 const addText = p => ADD_LEVELS.filter(l=>p[l]).map(l=>`${p[l]} ${l}`).join(', ');
 const addLevel = p => p['Beat']?'Beat':p['Section']?'Section':'Range';
 const RANGE_OFFICER = 'Forest Range Officer';
+const RANGE_HOLDERS = [RANGE_OFFICER,'Deputy Range Officer'];   // posts that can have a range as additional incharge
 const isPost = (a,b) => placeKey(a)===placeKey(b);
 /* Every beat, every section, or every range with a range officer, of the posts list: [{Beat,Section,Range,Division}] */
 function addPlaces(level){
@@ -433,6 +434,8 @@ function readAdd(v){
 }
 /* Is this place the employee's own main posting? */
 const isMainPost = (p,r) => ADD_LEVELS.every(l=>placeKey(p[l])===placeKey(r[l]));
+/* Can this post have a range as additional incharge? */
+const canHoldRange = post => RANGE_HOLDERS.some(d=>isPost(d,post));
 /* The same place, also when one of the two is written shorter (without its section, range or division). */
 function samePlace(a,b){
   return addLevel(a)===addLevel(b) && placeKey(a[addLevel(a)])===placeKey(b[addLevel(b)]) && ADD_LEVELS.every(l=>!a[l] || !b[l] || placeKey(a[l])===placeKey(b[l]));
@@ -1114,8 +1117,8 @@ function checkRecord(rec,cat){
     }
     rec[l]=next[0][l]; posts=next;
   }
-  if(rec[ADD_COL] && rec['Designation'] && !isPost(rec['Designation'],RANGE_OFFICER) && addItems(rec[ADD_COL]).some(t=>{ const q=addParts(t); return q && addLevel(q)==='Range'; }))
-    errs.push(`${ADD_COL}: only a ${RANGE_OFFICER} can have a range`);
+  if(rec[ADD_COL] && rec['Designation'] && !canHoldRange(rec['Designation']) && addItems(rec[ADD_COL]).some(t=>{ const q=addParts(t); return q && addLevel(q)==='Range'; }))
+    errs.push(`${ADD_COL}: only a ${RANGE_HOLDERS.join(' or ')} can have a range`);
   if(fits && rec['Designation']){
     // fill a blank level only when every matching post has the same value
     levels.forEach(l=>{ if(!rec[l] && posts.length && posts.every(r=>r[l]===posts[0][l])) rec[l]=posts[0][l]; });
@@ -1301,7 +1304,7 @@ function renderForm(){
         <div class="form" id="levels">${LEVELS.filter(has).map(l=>`<div><label class="${l==='Designation'||l==='Place of working'?'req':''}">${esc(l)}</label><select name="${esc(l)}" data-level="${esc(l)}"></select><div class="err" data-err="${esc(l)}"></div></div>`).join('')}</div>
       </fieldset>
       ${has(ADD_COL)?`<fieldset id="addbox"><legend>Additional incharge (only if any)</legend>
-        <div class="muted" style="font-size:12px;margin-bottom:10px">For an officer who also looks after another beat or section. A range can be given only to a Forest Range Officer. The main posting above does not change.</div>
+        <div class="muted" style="font-size:12px;margin-bottom:10px">For an officer who also looks after another beat or section. A range can be given only to a Forest Range Officer or a Deputy Range Officer. The main posting above does not change.</div>
         <div id="addrows"></div>
         <button type="button" class="btn ghost small" onclick="addRow()">+ Add additional incharge</button>
         <div class="err" data-err="${ADD_COL}"></div>
@@ -1342,7 +1345,7 @@ function renderForm(){
     if(pf) pf.onchange=()=>{ if(pf.files[0]){ resizePhoto(pf.files[0]); document.getElementById('photoname').textContent='Selected: '+pf.files[0].name+' (saved when you click Save)'; } }; });
 }
 /* One line of the "Additional incharge" box: beat, section or range, its range, its name.
-   A range is offered to a Forest Range Officer only.
+   A range is offered to a Forest Range Officer or a Deputy Range Officer only.
    kept = text already in the sheet that is not in the posts list; it is shown and saved back unchanged. */
 function addRow(place,kept){
   const box=document.getElementById('addrows'), d=document.createElement('div'); d.className='addrow';
@@ -1380,7 +1383,7 @@ function checkAddRows(){
   document.querySelectorAll('#addrows .addrow').forEach(d=>{
     const note=d.querySelector('.note'); if(!note) return;
     const level=d.querySelector('[data-a="level"]'), range=[...level.options].find(o=>o.value==='Range');
-    range.hidden=range.disabled=!isPost(post&&post.value,RANGE_OFFICER) && level.value!=='Range';
+    range.hidden=range.disabled=!canHoldRange(post&&post.value) && level.value!=='Range';
     const p=rowPlace(d), holder=p&&addHolder(p,others), officer=p&&!holder&&placeOfficer(p,others);
     note.classList.toggle('bad',!!holder);
     note.textContent=holder?doubleAdd(p,holder):officer?`⚠ ${hasOfficer(p,officer)}. You can still save, if this officer also looks after it.`:'';
@@ -1403,7 +1406,7 @@ function addValue(rec){
     if(!v) return { error:'Select the beat, section or range, or remove the empty line' };
     if(out.includes(v)) return { error:`${v} is added twice` };
     const q=addParts(v);
-    if(q && addLevel(q)==='Range' && !isPost(rec['Designation'],RANGE_OFFICER)) return { error:`Only a ${RANGE_OFFICER} can have a range as additional incharge` };
+    if(q && addLevel(q)==='Range' && !canHoldRange(rec['Designation'])) return { error:`Only a ${RANGE_HOLDERS.join(' or ')} can have a range as additional incharge` };
     const m=readAdd(v)[0].matches;
     if(m.length===1 && isMainPost(m[0],rec)) return { error:`${v} is already the main posting of this officer` };
     out.push(v);
