@@ -25,7 +25,7 @@ const PASSCODE = String(PropertiesService.getScriptProperties().getProperty('PAS
 const OPEN_ACTIONS = ['getDirectory'];
 
 // Columns that must be stored as text (keeps leading zeros in mobile / EPF numbers, and dates as dd-mm-yyyy).
-const TEXT_COLUMNS = ['Mobile No', 'EPF No', 'Employee ID', 'Date of joining present post'];
+const TEXT_COLUMNS = ['Mobile No', 'EPF No', 'Employee ID', 'Date of joining present post', 'Status from'];
 
 /* ------------------------------------------------------------------ */
 /* Entry points                                                         */
@@ -121,7 +121,7 @@ function getAppData_() {
 
 /**
  * Read-only staff list for the ATR-DBMS app (first login) and the Employee Live Tracker.
- * Only name, designation, category (Regular / Outsourcing), place of working and photo: never mobile, EPF or other details.
+ * Only name, designation, category (Regular / Outsourcing), place of working and photo: never mobile, EPF, duty status (leave, suspension) or other details.
  * "additional" lists the beats, sections and ranges an officer looks after besides the main posting, for the fire alerts:
  * [{division, range, section, beat}], beat is '' for an additional section, section too for an additional range. The other keys are the main posting only.
  * "posts" is the list of designations and places from the categries tab.

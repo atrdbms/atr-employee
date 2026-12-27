@@ -94,6 +94,7 @@
   .placelink.vacant:hover{background:#fdecea}
   .kpi .fv{display:flex;gap:14px;margin-top:4px;font-size:13px;font-weight:600;color:var(--ink-2)}
   .st{display:inline-block;border-radius:999px;padding:2px 10px;font-size:12px;font-weight:700;background:var(--green-100);color:var(--green-800)}
+  .st.away{background:#fff3cc;color:#7a5a00}
   .st.vacant{background:#fdecea;color:var(--danger)}
   .fvt th{position:static;cursor:default}
   .fvt .grp{text-align:center}
@@ -196,6 +197,10 @@ const ADD_COL = 'Additional incharge';
 const ADD_LEVELS = ['Beat','Section','Range','Division'];
 /* Saved in the sheet as dd-mm-yyyy text. */
 const JOIN_COL = 'Date of joining present post';
+/* Duty status. A blank cell means on duty. These columns are read with the passcode only: getDirectory in Code.gs must never return them. */
+const STATUS_COL = 'Duty status', STATUS_FROM = 'Status from', STATUS_NOTE = 'Status remarks';
+const ON_DUTY = 'On duty', OTHER_REASON = 'Other reason';
+const AWAY = ['Medical leave','Suspension',OTHER_REASON];
 const PAGE_SIZE = 25;
 const CHART_COLOR = '#237a45';
 
@@ -267,6 +272,7 @@ async function callApi(key, fn, ...args){
 const S = { data:null, cat:null, tab:'dashboard', filters:{}, search:'', places:{status:'Vacant'}, page:1, sort:{col:'ID No',dir:1}, editing:null, prefill:null, imp:null, charts:[] };
 
 function esc(s){ return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+const uniqKeep = a => [...new Set(a.filter(Boolean))];   // keeps the order given
 function uniq(a){ return [...new Set(a.filter(v=>v!==''&&v!=null))].sort((x,y)=>String(x).localeCompare(String(y),undefined,{numeric:true})); }
 /* Cadre order used wherever designations are listed, per category. Other posts follow, A to Z. */
 const CADRE = {
@@ -442,13 +448,25 @@ function samePlace(a,b){
 }
 const everyone = data => data.everyone||data.employees;   // the whole list, also when the page shows only the officer's own area
 const officerText = r => `${r['Name']}, ${r['Designation']}${r['ID No']?` (ID No ${r['ID No']})`:''}`;
-/* The officer in the list who already has this place as additional incharge */
-const addHolder = (place,list) => list.find(r=>addItems(r[ADD_COL]).some(t=>{ const q=addParts(t); return q && samePlace(place,q); }));
+const isAway = r => !!r[STATUS_COL] && r[STATUS_COL]!==ON_DUTY;
+/* "Medical leave, from 05-12-2026 (remarks)", or "On duty" */
+const statusText = r => isAway(r) ? r[STATUS_COL]+(r[STATUS_FROM]?`, from ${r[STATUS_FROM]}`:'')+(r[STATUS_NOTE]?` (${r[STATUS_NOTE]})`:'') : ON_DUTY;
+/* The officer in the list who already has this place as additional incharge. An officer on leave or under suspension does
+   not block it, so another officer can be made incharge meanwhile. */
+const addHolder = (place,list) => list.find(r=>!isAway(r) && addItems(r[ADD_COL]).some(t=>{ const q=addParts(t); return q && samePlace(place,q); }));
 const doubleAdd = (place,r) => `Double entry: ${addText(place)} is already additional incharge of ${officerText(r)}`;
 /* The regular officer posted at this place: beat officer, section or deputy range officer, range officer */
 const PLACE_POSTS = { 'Beat':['Forest Beat Officer'], 'Section':['Forest Section Officer','Deputy Range Officer'], 'Range':[RANGE_OFFICER] };
-const placeOfficer = (place,list) => list.find(r=>PLACE_POSTS[addLevel(place)].some(d=>isPost(d,r['Designation'])) && isMainPost(place,r));
+const placeOfficer = (place,list) => {
+  const own=list.filter(r=>PLACE_POSTS[addLevel(place)].some(d=>isPost(d,r['Designation'])) && isMainPost(place,r));
+  return own.find(r=>!isAway(r)) || own[0];
+};
 const hasOfficer = (place,r) => `${addText(place)} has its own regular officer: ${officerText(r)}`;
+/* The place of an officer's main posting, or null when the post has no beat, section or range of its own */
+function mainPlace(r){
+  const level=ADD_LEVELS.slice(0,3).find(l=>r[l] && PLACE_POSTS[l].some(d=>isPost(d,r['Designation'])));
+  return level ? { 'Beat':level==='Beat'?r['Beat']:'', 'Section':level==='Range'?'':r['Section'], 'Range':r['Range'], 'Division':r['Division'] } : null;
+}
 const catEmployees = () => S.data.employees.filter(r=>r['Category']===S.cat);
 const isHidden = (c,cat=S.cat) => (HIDDEN_COLS[cat]||[]).includes(c);
 const visibleHeaders = cat => S.data.headers.filter(c=>!isHidden(c,cat));
@@ -549,6 +567,7 @@ function filteredRows(exceptCol){
     for(const c of FILTER_COLS){ if(c!==exceptCol && !matches(r,c)) return false; }
     if(S.filters._m && exceptCol!=='_m' && (S.filters._m==='Linked') !== !!mLink(r)) return false;
     if(S.filters._a && exceptCol!=='_a' && (S.filters._a==='Yes') !== !!r[ADD_COL]) return false;
+    if(S.filters._s && exceptCol!=='_s' && S.filters._s!==(isAway(r)?r[STATUS_COL]:ON_DUTY)) return false;
     if(q && exceptCol===undefined){
       const hay=[r['Name'],r['Employee ID'],r['Mobile No'],r['EPF No'],r['ID No']].join(' ').toLowerCase();
       if(!hay.includes(q)) return false;
@@ -567,6 +586,7 @@ function renderFilters(){
       }).join('')}
       <div><label>M-STrIPES link</label><select onchange="setFilter('_m',this.value)" ${M.status==='ok'?'':'disabled'}>${['','Linked','Not linked'].map(o=>`<option value="${o}" ${S.filters._m===o?'selected':''}>${o||'All'}</option>`).join('')}</select></div>
       ${visibleHeaders().includes(ADD_COL)?`<div><label>${ADD_COL}</label><select onchange="setFilter('_a',this.value)">${['','Yes','No'].map(o=>`<option value="${o}" ${S.filters._a===o?'selected':''}>${o||'All'}</option>`).join('')}</select></div>`:''}
+      ${visibleHeaders().includes(STATUS_COL)?`<div><label>${STATUS_COL}</label><select onchange="setFilter('_s',this.value)">${['',ON_DUTY,...AWAY].map(o=>`<option value="${o}" ${S.filters._s===o?'selected':''}>${o||'All'}</option>`).join('')}</select></div>`:''}
       <div style="grid-column:span 2"><label>Search name / Employee ID / mobile / EPF</label><input type="search" id="q" value="${esc(S.search)}" placeholder="Type to search…"></div>
     </div>
     <div class="filteractions">${S.back?'<button class="btn small" onclick="backToReport()">‹ Back to report</button>':''}<span class="count" id="fcount"></span>
@@ -582,7 +602,7 @@ function renderFilters(){
   q.oninput=()=>{ S.search=q.value; S.page=1; refreshContent(); };
 }
 function filterSummary(){
-  const parts=Object.entries(S.filters).filter(([,v])=>v).map(([k,v])=>`${k==='_m'?'M-STrIPES':k==='_a'?ADD_COL:k}: ${filterLabel(v)}`);
+  const parts=Object.entries(S.filters).filter(([,v])=>v).map(([k,v])=>`${k==='_m'?'M-STrIPES':k==='_a'?ADD_COL:k==='_s'?STATUS_COL:k}: ${filterLabel(v)}`);
   if(S.search) parts.push(`Search: "${S.search}"`);
   return parts.length?parts.join(' · '):'All records';
 }
@@ -827,7 +847,7 @@ function exportPlaces(){
 function renderRecords(){
   let rows=filteredRows();
   updateCount(rows.length);
-  const cols=visibleHeaders();
+  const cols=visibleHeaders().filter(c=>c!==STATUS_FROM && c!==STATUS_NOTE);   // shown inside the Duty status cell
   const {col,dir}=S.sort;
   const sortVal=r=>col===JOIN_COL?toIsoDate(r[col]):String(r[col]??'');
   rows=[...rows].sort((a,b)=>(col==='Designation'?byCadre(a[col],b[col]):sortVal(a).localeCompare(sortVal(b),undefined,{numeric:true}))*dir);
@@ -854,8 +874,8 @@ function mCell(r){
 function empReport(row){
   const r=S.data.employees.find(x=>x._row===row); if(!r) return;
   const o=mLink(r);
-  const skip=['Photo'];
-  const rowsHtml=visibleHeaders(r['Category']).filter(c=>!skip.includes(c)).map(c=>`<tr><th>${esc(c)}</th><td>${esc(c==='Place of working'?exactPlace(r):r[c])||'–'}</td></tr>`).join('');
+  const skip=['Photo',STATUS_FROM,STATUS_NOTE];
+  const rowsHtml=visibleHeaders(r['Category']).filter(c=>!skip.includes(c)).map(c=>`<tr><th>${esc(c)}</th><td>${esc(c==='Place of working'?exactPlace(r):c===STATUS_COL?statusText(r):r[c])||'–'}</td></tr>`).join('');
   const m=o?`<h2>M-STrIPES patrol summary</h2><table>
       <tr><th>Name in M-STrIPES</th><td>${esc(o.name)} (${esc(o.desig)})</td></tr>
       <tr><th>Latest posting</th><td>${esc(o.range)}${o.division?', '+esc(o.division)+' Division':''}${o.month?' ('+esc(monthLabel(o.month))+')':''}</td></tr>
@@ -891,6 +911,7 @@ function cellHtml(c,r){
   if(c==='Place of working') return esc(exactPlace(r));
   if(c==='Photo') return v?`<a href="${esc(v)}" target="_blank"><img class="ph" src="${esc(v)}" alt="" loading="lazy"></a>`:`<span class="noph">${esc((r['Name']||'?').charAt(0).toUpperCase())}</span>`;
   if(c===ADD_COL) return addHtml(v);
+  if(c===STATUS_COL) return isAway(r)?`<span class="st away">${esc(v)}</span>${[r[STATUS_FROM]&&'from '+r[STATUS_FROM],r[STATUS_NOTE]].filter(Boolean).map(x=>`<br><span class="muted" style="font-size:12px">${esc(x)}</span>`).join('')}`:ON_DUTY;
   if(c==='Mobile No' && v) return `<a href="tel:${esc(v)}">${esc(v)}</a>`;
   return esc(v);
 }
@@ -984,6 +1005,7 @@ const HEADER_ALIASES = {
 };
 const IMPORT_BATCH = 50;
 const canImport = c => !isHidden(c) && c!=='Photo';
+const isStatusCol = c => [STATUS_COL,STATUS_FROM,STATUS_NOTE].includes(c);   // exported, but set only with Edit
 const ident = v => String(v||'').toUpperCase().replace(/[^A-Z0-9]/g,'');
 function sameValue(c,a,b){ const x=ident(a[c]); return !!x && x===ident(b[c]); }
 function differs(c,a,b){ const x=ident(a[c]), y=ident(b[c]); return !!x && !!y && x!==y; }
@@ -1133,7 +1155,7 @@ function readRows(sheets){
       if(!cols.includes('Name') || !cols.includes('Designation')) continue;
       const out=[];
       rows.slice(h+1).forEach((cells,i)=>{
-        const rec={}; cols.forEach((c,j)=>{ if(c && canImport(c) && !rec[c]) rec[c]=cleanCell(cells[j]); });
+        const rec={}; cols.forEach((c,j)=>{ if(c && canImport(c) && !isStatusCol(c) && !rec[c]) rec[c]=cleanCell(cells[j]); });
         delete rec['ID No'];   // the sheet gives the next number
         if(Object.entries(rec).some(([c,v])=>v && c!=='Category')) out.push({ line:h+i+2, rec });
       });
@@ -1157,7 +1179,7 @@ function classify(imp){
     const twice=places.map(p=>{ const r=addHolder(p,saved), a=r?null:accepted.find(a=>addHolder(p,[a.rec]));
       return r?doubleAdd(p,r):a?`${doubleAdd(p,a.rec)}, row ${a.line} of this file`:''; }).filter(Boolean);
     if(twice.length){ x.status='bad'; x.why=twice.join('; '); return; }
-    x.note=places.map(p=>{ const r=placeOfficer(p,saved); return r?hasOfficer(p,r):''; }).filter(Boolean).join('; ');
+    x.note=places.map(p=>{ const r=placeOfficer(p,saved); return r&&!isAway(r)?hasOfficer(p,r):''; }).filter(Boolean).join('; ');
     accepted.push(x);
   });
 }
@@ -1275,7 +1297,7 @@ function downloadXlsx(fileName,sheets){
   sheets.forEach((s,i)=>{ files[`xl/worksheets/sheet${i+1}.xml`]=`${XML}<worksheet ${MAIN}><sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews><cols>${s.cols.map((c,j)=>`<col min="${j+1}" max="${j+1}" width="${Math.max(14,c.length+3)}" style="1" customWidth="1"/>`).join('')}</cols><sheetData>${line(s.cols,2)}${s.rows.map(r=>line(s.cols.map(c=>r[c]),1)).join('')}</sheetData></worksheet>`; });
   const a=document.createElement('a'); a.href=URL.createObjectURL(zipFile(files)); a.download=fileName; a.click();
 }
-const importCols=()=>S.data.headers.filter(c=>canImport(c) && c!=='ID No' && c!=='Category');
+const importCols=()=>S.data.headers.filter(c=>canImport(c) && !isStatusCol(c) && c!=='ID No' && c!=='Category');
 function exportXlsx(){ downloadXlsx(`ATR_${S.cat}_employees_${stamp()}.xlsx`,[{ name:'Employees', cols:S.data.headers.filter(canImport), rows:catEmployees() }]); }
 function exportTemplate(){
   downloadXlsx(`ATR_${S.cat}_import_format.xlsx`,[{ name:'Employees', cols:importCols(), rows:[] },
@@ -1308,6 +1330,14 @@ function renderForm(){
         <div id="addrows"></div>
         <button type="button" class="btn ghost small" onclick="addRow()">+ Add additional incharge</button>
         <div class="err" data-err="${ADD_COL}"></div>
+      </fieldset>`:''}
+      ${has(STATUS_COL)?`<fieldset id="statusbox"><legend>Duty status</legend>
+        <div class="form">
+          <div><label>${STATUS_COL}</label><select name="${STATUS_COL}" onchange="statusChanged()">${uniqKeep([ON_DUTY,...AWAY,e[STATUS_COL]]).map(o=>`<option ${o===(e[STATUS_COL]||ON_DUTY)?'selected':''}>${esc(o)}</option>`).join('')}</select></div>
+          ${has(STATUS_FROM)?`<div data-away><label>From date</label><input type="date" name="${STATUS_FROM}" value="${esc(toIsoDate(e[STATUS_FROM]))}" min="1950-01-01"><div class="err" data-err="${STATUS_FROM}"></div></div>`:''}
+          ${has(STATUS_NOTE)?`<div data-away><label id="statusnotelabel">Remarks</label><input type="text" name="${STATUS_NOTE}" value="${esc(e[STATUS_NOTE])}" maxlength="200"><div class="err" data-err="${STATUS_NOTE}"></div></div>`:''}
+        </div>
+        <div class="muted" id="statusinfo" role="status" style="font-size:13px;margin-top:10px"></div>
       </fieldset>`:''}
       <fieldset><legend>Employee details</legend>
         <div class="form">
@@ -1343,6 +1373,20 @@ function renderForm(){
   if(nm) nm.onchange=()=>fillFromMstripes(nm.value);
   ['photofile','photocam'].forEach(id=>{ const pf=document.getElementById(id);
     if(pf) pf.onchange=()=>{ if(pf.files[0]){ resizePhoto(pf.files[0]); document.getElementById('photoname').textContent='Selected: '+pf.files[0].name+' (saved when you click Save)'; } }; });
+}
+/* Shows the date and remarks only for an officer who is not on duty, and who looks after the officer's place. */
+function statusChanged(){
+  const box=document.getElementById('statusbox'); if(!box) return;
+  const status=box.querySelector('select').value, away=status!==ON_DUTY;
+  box.querySelectorAll('[data-away]').forEach(d=>{ d.style.display=away?'':'none'; });
+  const label=document.getElementById('statusnotelabel');
+  if(label){ label.textContent=status===OTHER_REASON?'Reason':'Remarks'; label.classList.toggle('req',status===OTHER_REASON); }
+  const post={}; document.querySelectorAll('#levels select').forEach(s=>post[s.dataset.level]=s.value);
+  const place=isHidden(ADD_COL)?null:mainPlace(post), holder=place&&addHolder(place,otherStaff(S.data));
+  document.getElementById('statusinfo').textContent = !place ? ''
+    : away ? (holder?`${officerText(holder)} is incharge of ${addText(place)}.`
+      : `No other officer is incharge of ${addText(place)} yet. To give it, save this record, then use Edit on the other officer and add it under Additional incharge.`)
+    : holder && S.editing ? `${officerText(holder)} is still additional incharge of ${addText(place)}. If it is no longer needed, use Edit on that officer to remove it.` : '';
 }
 /* One line of the "Additional incharge" box: beat, section or range, its range, its name.
    A range is offered to a Forest Range Officer or a Deputy Range Officer only.
@@ -1386,12 +1430,14 @@ function checkAddRows(){
     range.hidden=range.disabled=!canHoldRange(post&&post.value) && level.value!=='Range';
     const p=rowPlace(d), holder=p&&addHolder(p,others), officer=p&&!holder&&placeOfficer(p,others);
     note.classList.toggle('bad',!!holder);
-    note.textContent=holder?doubleAdd(p,holder):officer?`⚠ ${hasOfficer(p,officer)}. You can still save, if this officer also looks after it.`:'';
+    note.textContent=holder?doubleAdd(p,holder):officer&&isAway(officer)?`${officerText(officer)} is not on duty (${officer[STATUS_COL]}). This officer can be incharge.`:officer?`⚠ ${hasOfficer(p,officer)}. You can still save, if this officer also looks after it.`:'';
   });
 }
-/* A place added now that another officer already has: the message, or ''. A place this officer had before is not refused. */
-function addTaken(value,data){
-  const before=S.editing?addItems(S.editing[ADD_COL]).map(addParts).filter(Boolean):[];
+/* A place added now that another officer already has: the message, or ''. A place this officer had before is not refused,
+   except on coming back to duty, when another officer may have been given it meanwhile. */
+function addTaken(value,data,away){
+  if(away) return '';
+  const before=S.editing&&!isAway(S.editing)?addItems(S.editing[ADD_COL]).map(addParts).filter(Boolean):[];
   for(const p of addItems(value).map(addParts)){
     const r=p && !before.some(q=>samePlace(p,q)) && addHolder(p,otherStaff(data));
     if(r) return doubleAdd(p,r);
@@ -1412,7 +1458,7 @@ function addValue(rec){
     if(m.length===1 && isMainPost(m[0],rec) && (addLevel(m[0])!=='Range' || isPost(rec['Designation'],RANGE_OFFICER))) return { error:`${v} is already the main posting of this officer` };
     out.push(v);
   }
-  const value=out.join('; '), taken=addTaken(value,S.data);
+  const value=out.join('; '), taken=addTaken(value,S.data,isAway(rec));
   return taken ? { error:taken } : { value };
 }
 function cascade(changed,initial,autofill){
@@ -1443,6 +1489,7 @@ function cascade(changed,initial,autofill){
     sel[l].disabled = !opts.length;
   });
   checkAddRows();
+  statusChanged();
 }
 /* Name suggestions from M-STrIPES: choosing one fills Designation (and Range when it is in the master list). */
 function attachNameList(){
@@ -1520,6 +1567,15 @@ async function submitForm(){
   if(!rec['Designation']) errs['Designation']='Select a designation';
   if(S.data.headers.includes('Place of working') && !rec['Place of working']) errs['Place of working']='Select place of working';
   if(rec['Mobile No'] && !/^[6-9]\d{9}$/.test(rec['Mobile No'])) errs['Mobile No']='Enter a valid 10-digit mobile number';
+  if(document.getElementById('statusbox')){
+    if(rec[STATUS_COL]===ON_DUTY) rec[STATUS_COL]=rec[STATUS_FROM]=rec[STATUS_NOTE]='';
+    else{
+      const d=f.querySelector(`[name="${STATUS_FROM}"]`), old=S.editing?S.editing[STATUS_FROM]:'';
+      if(d && (d.validity.badInput || (rec[STATUS_FROM] && rec[STATUS_FROM]<'1950-01-01'))) errs[STATUS_FROM]='Enter a valid date';
+      rec[STATUS_FROM]=rec[STATUS_FROM]?fmtDate(rec[STATUS_FROM]):(old && !toIsoDate(old)?old:'');   // keep sheet text the date box could not show
+      if(rec[STATUS_COL]===OTHER_REASON && !rec[STATUS_NOTE]) errs[STATUS_NOTE]='Type the reason';
+    }
+  }
   if(document.getElementById('addrows')){ const a=addValue(rec); if(a.error) errs[ADD_COL]=a.error; else rec[ADD_COL]=a.value; }
   const joinInput=f.querySelector(`[name="${JOIN_COL}"]`);
   if(joinInput){
@@ -1538,7 +1594,7 @@ async function submitForm(){
   if(formPhoto) rec._photoData=formPhoto;
   const btn=document.getElementById('savebtn'); btn.disabled=true; btn.textContent='Saving…';
   try{
-    if(rec[ADD_COL] && rec[ADD_COL]!==(S.editing&&S.editing[ADD_COL])){   // someone else may have saved the same place after this page was opened
+    if(rec[ADD_COL] && !isAway(rec) && (rec[ADD_COL]!==(S.editing&&S.editing[ADD_COL]) || isAway(S.editing))){   // someone else may have saved the same place after this page was opened
       const taken=addTaken(rec[ADD_COL],await api('getAppData'));
       if(taken){ document.querySelector(`[data-err="${ADD_COL}"]`).textContent=taken; throw new Error('Double entry, not saved. See Additional incharge'); }
     }

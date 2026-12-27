@@ -31,6 +31,12 @@ reading and writing, and it also summarises the M-STrIPES "Patrol details" sheet
    A range can be given only to a Forest Range Officer or a Deputy Range Officer. A place that another officer already has as additional incharge is
    refused as a double entry, with that officer's name; a place with its own regular officer is allowed, with a warning.
    The import follows the same rules.
+   **Duty status** records an officer who is on medical leave, under suspension or away for another reason (which must be typed),
+   with a from date and remarks. A blank cell in the sheet means on duty. While an officer is away, another officer can be made
+   additional incharge of the same beat, section or range without a warning, also when the officer who is away had it as
+   additional incharge. On coming back to duty, a place that was given to someone else meanwhile is refused as a double entry.
+   It needs three columns in row 1 of `employee data`: `Duty status`, `Status from`, `Status remarks` (all plain text).
+   It is shown only on this site, after the passcode; it is never in `getDirectory`. The import does not read it.
    Reports count each officer once, at the main posting; a separate report lists the officers with additional incharge.
    They are kept in one cell, each with its full place and separated by `;`:
    `Bollaram Beat, Chintapally (W) Section, Kollapur Range, Achampet Division; Lingal Section, Lingal Range, Achampet Division`.
