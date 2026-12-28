@@ -451,9 +451,11 @@ const officerText = r => `${r['Name']}, ${r['Designation']}${r['ID No']?` (ID No
 const isAway = r => !!r[STATUS_COL] && r[STATUS_COL]!==ON_DUTY;
 /* "Medical leave, from 05-12-2026 (remarks)", or "On duty" */
 const statusText = r => isAway(r) ? r[STATUS_COL]+(r[STATUS_FROM]?`, from ${r[STATUS_FROM]}`:'')+(r[STATUS_NOTE]?` (${r[STATUS_NOTE]})`:'') : ON_DUTY;
-/* The officer in the list who already has this place as additional incharge. An officer on leave or under suspension does
-   not block it, so another officer can be made incharge meanwhile. */
-const addHolder = (place,list) => list.find(r=>!isAway(r) && addItems(r[ADD_COL]).some(t=>{ const q=addParts(t); return q && samePlace(place,q); }));
+/* An officer on duty or on OD basis keeps the additional incharge until it is removed with Edit. One on leave, under
+   suspension or absconding does not block it, so another officer can be made incharge meanwhile. */
+const keepsCharge = r => !isAway(r) || r[STATUS_COL]===ON_OD;
+/* The officer in the list who already has this place as additional incharge */
+const addHolder = (place,list) => list.find(r=>keepsCharge(r) && addItems(r[ADD_COL]).some(t=>{ const q=addParts(t); return q && samePlace(place,q); }));
 const doubleAdd = (place,r) => `Double entry: ${addText(place)} is already additional incharge of ${officerText(r)}`;
 /* The regular officer posted at this place: beat officer, section or deputy range officer, range officer */
 const PLACE_POSTS = { 'Beat':['Forest Beat Officer'], 'Section':['Forest Section Officer','Deputy Range Officer'], 'Range':[RANGE_OFFICER] };
@@ -1443,9 +1445,9 @@ function checkAddRows(){
 }
 /* A place added now that another officer already has: the message, or ''. A place this officer had before is not refused,
    except on coming back to duty, when another officer may have been given it meanwhile. */
-function addTaken(value,data,away){
-  if(away) return '';
-  const before=S.editing&&!isAway(S.editing)?addItems(S.editing[ADD_COL]).map(addParts).filter(Boolean):[];
+function addTaken(value,data,keeps){
+  if(!keeps) return '';
+  const before=S.editing&&keepsCharge(S.editing)?addItems(S.editing[ADD_COL]).map(addParts).filter(Boolean):[];
   for(const p of addItems(value).map(addParts)){
     const r=p && !before.some(q=>samePlace(p,q)) && addHolder(p,otherStaff(data));
     if(r) return doubleAdd(p,r);
@@ -1466,7 +1468,7 @@ function addValue(rec){
     if(m.length===1 && isMainPost(m[0],rec) && (addLevel(m[0])!=='Range' || isPost(rec['Designation'],RANGE_OFFICER))) return { error:`${v} is already the main posting of this officer` };
     out.push(v);
   }
-  const value=out.join('; '), taken=addTaken(value,S.data,isAway(rec));
+  const value=out.join('; '), taken=addTaken(value,S.data,keepsCharge(rec));
   return taken ? { error:taken } : { value };
 }
 function cascade(changed,initial,autofill){
@@ -1602,8 +1604,8 @@ async function submitForm(){
   if(formPhoto) rec._photoData=formPhoto;
   const btn=document.getElementById('savebtn'); btn.disabled=true; btn.textContent='Saving…';
   try{
-    if(rec[ADD_COL] && !isAway(rec) && (rec[ADD_COL]!==(S.editing&&S.editing[ADD_COL]) || isAway(S.editing))){   // someone else may have saved the same place after this page was opened
-      const taken=addTaken(rec[ADD_COL],await api('getAppData'));
+    if(rec[ADD_COL] && keepsCharge(rec) && (rec[ADD_COL]!==(S.editing&&S.editing[ADD_COL]) || !keepsCharge(S.editing))){   // someone else may have saved the same place after this page was opened
+      const taken=addTaken(rec[ADD_COL],await api('getAppData'),true);
       if(taken){ document.querySelector(`[data-err="${ADD_COL}"]`).textContent=taken; throw new Error('Double entry, not saved. See Additional incharge'); }
     }
     S.data=await api('saveEmployee',rec);

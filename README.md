@@ -35,7 +35,8 @@ reading and writing, and it also summarises the M-STrIPES "Patrol details" sheet
    **Duty status** records an officer who is on medical or maternity leave, on OD basis (working elsewhere for now), under suspension, absconding or away for another reason (which must be typed),
    with a from date and remarks. A blank cell in the sheet means on duty. While an officer is away, another officer can be made
    additional incharge of the same beat, section or range without a warning, also when the officer who is away had it as
-   additional incharge. On coming back to duty, a place that was given to someone else meanwhile is refused as a double entry.
+   additional incharge. An officer on OD basis keeps the additional incharge until it is removed with Edit, so only the main posting can be given to
+   another officer. Nothing is removed automatically. On coming back to duty, a place that was given to someone else meanwhile is refused as a double entry.
    It needs three columns in row 1 of `employee data`: `Duty status`, `Status from`, `Status remarks` (all plain text).
    It is shown only on this site, after the passcode; it is never in `getDirectory`. The import does not read it.
    Reports count each officer once, at the main posting; a separate report lists the officers with additional incharge.
