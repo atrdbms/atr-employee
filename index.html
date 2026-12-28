@@ -768,8 +768,14 @@ function placeStatus(){
       const officers=at.get(k)||[]; officers.forEach(o=>placed.add(o));
       const p={ level:L.level, name:r[L.level]||'Circle office', officers, status:officers.length?'Filled':'Vacant' };
       LEVELS.forEach(c=>{ p[c]=L.key.includes(c)?r[c]:''; });
-      if(L.level==='Circle') p['Circle']=p.name;
       p.addl=['Beat','Section','Range'].includes(L.level) ? all.filter(o=>addItems(o[ADD_COL]).some(t=>{ const q=addParts(t); return q && samePlace(p,q); })) : [];
+      if(L.level==='Circle') p['Circle']=p.name;
+      /* a range outside every division (Strike Force Range), with its sections and beats, is listed under its district office */
+      if(L.level!=='Circle' && !p['Division']) p['Division']=`${r['District']||'Circle'} (${r['District']?'district ':''}office)`;
+      /* a range with no sections or beats: its other officers are posted to the range itself */
+      p.team=L.level==='Range' && !posts.some(x=>placeKey(x['Range'])===placeKey(r['Range']) && (x['Section']||x['Beat']))
+        ? all.filter(o=>!isL(o) && !o['Section'] && !o['Beat'] && keyOf(L,o)===k && PLACE_LEVELS.some(x=>x.posts.some(d=>isPost(d,o['Designation'])))) : [];
+      p.team.forEach(o=>placed.add(o));
       list.push(p);
     });
   });
@@ -790,7 +796,7 @@ const placeLink = (n,cond,status) => n ? `<button type="button" class="placelink
 function placeGroups(list){
   const out=[];
   uniq(list.map(p=>p['Division'])).forEach(d=>{
-    out.push({ kind:'div', label:/division$/i.test(d)?d:d+' Division', cond:{'Division':d} });
+    out.push({ kind:'div', label:divLabel(d), cond:{'Division':d} });
     uniq(list.filter(p=>p['Division']===d).map(p=>p['Range'])).forEach(r=>out.push({ kind:'rng', label:/range$/i.test(r)?r:r+' Range', cond:{'Division':d,'Range':r} }));
   });
   return out;
@@ -800,6 +806,8 @@ function setPlaces(o){ S.places=o; renderPlaces(); }
 document.addEventListener('click',ev=>{ const b=ev.target.closest('.placelink'); if(b){ setPlaces(JSON.parse(b.dataset.places)); document.getElementById('placelist').scrollIntoView(); } });
 const placesShown = list => list.filter(p=>['level','Division','Range','status'].every(k=>!S.places[k] || p[k]===S.places[k]));
 const officerLine = r => `${r['Name']}, ${r['Designation']}`;
+const officerLines = p => [...p.officers.map(officerLine), ...p.team.map(r=>officerLine(r)+' (at the range)')];
+const divLabel = d => /(division|office\))$/i.test(d) ? d : d+' Division';
 function renderPlaces(){
   const {list,outside}=placeStatus(), F=S.places, shown=placesShown(list);
   const cells=cond=>PLACE_COLS.map(l=>{ const c={...cond,level:l}, n=placeCounts(list,c);
@@ -818,10 +826,10 @@ function renderPlaces(){
         <tr>${PLACE_COLS.map(()=>'<th class="num gl">Total</th><th class="num">Filled</th><th class="num">Vacant</th>').join('')}</tr></thead>
         <tbody>${placeGroups(list).map(g=>`<tr class="${g.kind}"><td>${esc(g.label)}</td>${cells(g.cond)}</tr>`).join('')}</tbody>
         <tfoot><tr><td>Total</td>${cells({})}</tr></tfoot></table></div></div>
-    <div class="card" id="placelist" style="margin-top:16px"><h3>List of ${F.status?F.status.toLowerCase()+' ':''}${F.level?F.level.toLowerCase()+'s':'places'}${F['Range']?', '+esc(F['Range'])+' Range':F['Division']?', '+esc(/division$/i.test(F['Division'])?F['Division']:F['Division']+' Division'):''} (${shown.length})</h3>
+    <div class="card" id="placelist" style="margin-top:16px"><h3>List of ${F.status?F.status.toLowerCase()+' ':''}${F.level?F.level.toLowerCase()+'s':'places'}${F['Range']?', '+esc(/range$/i.test(F['Range'])?F['Range']:F['Range']+' Range'):F['Division']?', '+esc(divLabel(F['Division'])):''} (${shown.length})</h3>
       <div class="filters noprint" style="margin-bottom:12px">${sel('Division','Division',uniq(list.map(p=>p['Division'])))}${sel('Range','Range',uniq(inDiv.map(p=>p['Range'])))}${sel('level','Post of',PLACE_LEVELS.map(L=>L.level))}${sel('status','Filled or vacant',['Filled','Vacant'])}</div>
       ${shown.length?`<div class="tablewrap" style="max-height:560px"><table><thead><tr><th class="num">Sl. No</th><th>Division</th><th>Range</th><th>Section</th><th>Beat</th><th>Post of</th><th>Status</th><th>Officer</th><th>Additional incharge</th></tr></thead><tbody>
-        ${shown.map((p,i)=>`<tr><td class="num">${i+1}</td><td>${esc(p['Division'])||esc(p['Circle'])}</td><td>${esc(p['Range'])}</td><td>${esc(p['Section'])}</td><td>${esc(p['Beat'])}</td><td>${p.level}</td><td><span class="st ${p.status.toLowerCase()}">${p.status}</span></td><td>${p.officers.map(r=>esc(officerLine(r))).join('<br>')||'–'}</td><td>${p.addl.map(r=>esc(officerLine(r))).join('<br>')||'–'}</td></tr>`).join('')}
+        ${shown.map((p,i)=>`<tr><td class="num">${i+1}</td><td>${esc(p['Division'])||esc(p['Circle'])}</td><td>${esc(p['Range'])}</td><td>${esc(p['Section'])}</td><td>${esc(p['Beat'])}</td><td>${p.level}</td><td><span class="st ${p.status.toLowerCase()}">${p.status}</span></td><td>${officerLines(p).map(esc).join('<br>')||'–'}</td><td>${p.addl.map(r=>esc(officerLine(r))).join('<br>')||'–'}</td></tr>`).join('')}
         </tbody></table></div>`:'<div class="muted">No places match.</div>'}</div>
     ${outside.length?`<div class="card" style="margin-top:16px"><h3>Officers not counted above (${outside.length})</h3>
       <div class="muted" style="margin:-6px 0 10px;font-size:12px">Their record has no section or beat, or a place that is not in the posts list. Use Edit to give the place, and that section or beat becomes filled.</div>
@@ -838,7 +846,7 @@ function exportPlaces(){
   const cols=['Sl. No','Circle','Division','Range','Section','Beat','Post of','Status','Officer','Additional incharge'];
   downloadXlsx(`ATR_filled_and_vacant_${stamp()}.xlsx`,[
     { name:'Division and range wise', cols:['Division / range',...head.map(h=>h[0])], rows:[...placeGroups(list).map(g=>row(g.label,g.cond)),row('Total',{})] },
-    { name:'List', cols, rows:placesShown(list).map((p,i)=>({ ...p, 'Sl. No':i+1, 'Post of':p.level, 'Status':p.status, 'Officer':p.officers.map(officerLine).join('; '), 'Additional incharge':p.addl.map(officerLine).join('; ') })) }]);
+    { name:'List', cols, rows:placesShown(list).map((p,i)=>({ ...p, 'Sl. No':i+1, 'Post of':p.level, 'Status':p.status, 'Officer':officerLines(p).join('; '), 'Additional incharge':p.addl.map(officerLine).join('; ') })) }]);
 }
 
 /* ================================================================
