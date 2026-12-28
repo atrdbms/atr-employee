@@ -199,8 +199,8 @@ const ADD_LEVELS = ['Beat','Section','Range','Division'];
 const JOIN_COL = 'Date of joining present post';
 /* Duty status. A blank cell means on duty. These columns are read with the passcode only: getDirectory in Code.gs must never return them. */
 const STATUS_COL = 'Duty status', STATUS_FROM = 'Status from', STATUS_NOTE = 'Status remarks';
-const ON_DUTY = 'On duty', OTHER_REASON = 'Other reason';
-const AWAY = ['Medical leave','Maternity leave','Suspension','Absconding',OTHER_REASON];
+const ON_DUTY = 'On duty', OTHER_REASON = 'Other reason', ON_OD = 'On OD basis';
+const AWAY = ['Medical leave','Maternity leave',ON_OD,'Suspension','Absconding',OTHER_REASON];
 const PAGE_SIZE = 25;
 const CHART_COLOR = '#237a45';
 
@@ -1388,7 +1388,7 @@ function statusChanged(){
   const status=box.querySelector('select').value, away=status!==ON_DUTY;
   box.querySelectorAll('[data-away]').forEach(d=>{ d.style.display=away?'':'none'; });
   const label=document.getElementById('statusnotelabel');
-  if(label){ label.textContent=status===OTHER_REASON?'Reason':'Remarks'; label.classList.toggle('req',status===OTHER_REASON); }
+  if(label){ label.textContent=status===OTHER_REASON?'Reason':status===ON_OD?'OD place / remarks':'Remarks'; label.classList.toggle('req',status===OTHER_REASON); }
   const post={}; document.querySelectorAll('#levels select').forEach(s=>post[s.dataset.level]=s.value);
   const place=isHidden(ADD_COL)?null:mainPlace(post), holder=place&&addHolder(place,otherStaff(S.data));
   document.getElementById('statusinfo').textContent = !place ? ''
@@ -1438,7 +1438,7 @@ function checkAddRows(){
     range.hidden=range.disabled=!canHoldRange(post&&post.value) && level.value!=='Range';
     const p=rowPlace(d), holder=p&&addHolder(p,others), officer=p&&!holder&&placeOfficer(p,others);
     note.classList.toggle('bad',!!holder);
-    note.textContent=holder?doubleAdd(p,holder):officer&&isAway(officer)?`${officerText(officer)} is not on duty (${officer[STATUS_COL]}). This officer can be incharge.`:officer?`⚠ ${hasOfficer(p,officer)}. You can still save, if this officer also looks after it.`:'';
+    note.textContent=holder?doubleAdd(p,holder):officer&&isAway(officer)?`${officerText(officer)} is away from the regular post (${officer[STATUS_COL]}). This officer can be incharge.`:officer?`⚠ ${hasOfficer(p,officer)}. You can still save, if this officer also looks after it.`:'';
   });
 }
 /* A place added now that another officer already has: the message, or ''. A place this officer had before is not refused,
