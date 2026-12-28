@@ -157,15 +157,34 @@
     .chartbox{height:260px}
     .grid2{grid-template-columns:1fr 1fr}
   }
+  /* ---------- report tables on paper: inside the page width, with all their rows ---------- */
+  @page dashprint{size:A4 landscape;margin:8mm}
+  @media print{
+    body.dashprint{page:dashprint}
+    .tablewrap{max-height:none!important;overflow:visible}
+    .tablewrap td,.tablewrap th{white-space:normal;overflow-wrap:break-word;padding:3px 5px}
+    .tablewrap th{position:static}
+    .tablewrap tr{break-inside:avoid}
+    .dashprint .kpis{grid-template-columns:repeat(6,1fr);gap:8px;margin:8px 0}
+    .dashprint .kpi{padding:6px 10px}
+    .dashprint .kpi .v{font-size:20px}
+    .dashprint #tabcontent{margin-top:0!important}
+    .dashprint .tablewrap table{font-size:7.5pt}
+    .dashprint .tablewrap td,.dashprint .tablewrap th{padding:3px}
+    .tablewrap tfoot{display:table-row-group}   /* the total once, at the end */
+    .card:has(tbody tr:nth-child(20)){break-inside:auto}   /* a long list goes on to the next page, a short table stays whole */
+    .card h3,.card h4{break-after:avoid}
+    .chartbox canvas{width:100%!important;height:100%!important;object-fit:contain}
+  }
   /* ---------- Employee Records on paper: every column inside the width of an A4 landscape page ---------- */
   .printlist{display:none}
   @page reclist{size:A4 landscape;margin:7mm}
   @media print{
     body.reclist{page:reclist}
-    .reclist header.main{padding:6px 12px;gap:10px}
-    .reclist header.main .emblem{width:38px;height:38px}
-    .reclist header.main h1{font-size:16px}
-    .reclist .cathead{display:none}
+    :is(.reclist,.dashprint) header.main{padding:6px 12px;gap:10px}
+    :is(.reclist,.dashprint) header.main .emblem{width:38px;height:38px}
+    :is(.reclist,.dashprint) header.main h1{font-size:16px}
+    :is(.reclist,.dashprint) .cathead{display:none}
     .reclist .screenlist{display:none}
     .reclist #tabcontent{margin-top:0!important}
     .printlist{display:block}
@@ -508,6 +527,7 @@ function setTab(t){ S.tab=t; S.back=null; if(t!=='form') S.editing=null; render(
 function render(){
   S.charts.forEach(c=>c.destroy()); S.charts=[];
   document.body.classList.toggle('reclist',!!S.cat&&S.tab==='records');   // Employee Records prints on A4 landscape
+  document.body.classList.toggle('dashprint',!!S.cat&&S.tab==='dashboard');
   if(!S.cat){ renderHome(); return; }
   const app=document.getElementById('app');
   const n=catEmployees().length;
