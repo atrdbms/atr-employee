@@ -197,6 +197,8 @@ const ADD_COL = 'Additional incharge';
 const ADD_LEVELS = ['Beat','Section','Range','Division'];
 /* Saved in the sheet as dd-mm-yyyy text. */
 const JOIN_COL = 'Date of joining present post';
+/* Optional, any text. Read with the passcode only: getDirectory in Code.gs does not return it. */
+const QUAL_COL = 'Qualification';
 /* Duty status. A blank cell means on duty. These columns are read with the passcode only: getDirectory in Code.gs must never return them. */
 const STATUS_COL = 'Duty status', STATUS_FROM = 'Status from', STATUS_NOTE = 'Status remarks';
 const ON_DUTY = 'On duty', OTHER_REASON = 'Other reason', ON_OD = 'On OD basis';
@@ -1012,6 +1014,7 @@ const HEADER_ALIASES = {
   'Mobile No':['mobile','mobile number','phone','phone no','phone number','contact no','cell no'],
   'EPF No':['epf','epf number','pf no','uan','uan no'],
   [JOIN_COL]:['date of joining','date of joining in present post','doj','joining date'],
+  [QUAL_COL]:['qualifications','educational qualification','educational qualifications','education'],
 };
 const IMPORT_BATCH = 50;
 const canImport = c => !isHidden(c) && c!=='Photo';
@@ -1354,6 +1357,7 @@ function renderForm(){
           ${has('ID No')?`<div><label>ID No</label><input type="text" value="${esc(isEdit?e['ID No']:'Auto')}" disabled></div>`:''}
           ${text('Name','text',{req:1,attrs:'maxlength="100" autocomplete="off" list="mnames"'})}<datalist id="mnames"></datalist>
           ${text('Employee ID','text',{attrs:'maxlength="40"'})}
+          ${text(QUAL_COL,'text',{attrs:'maxlength="100" placeholder="Optional, e.g. B.Tech (ECE)"'})}
           ${text('Mobile No','tel',{attrs:'inputmode="numeric" maxlength="10" placeholder="10-digit mobile"'})}
           ${text('Scheme','text',{attrs:'maxlength="80"'})}
           ${text('EPF No','text',{attrs:'maxlength="40"'})}
