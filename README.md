@@ -28,6 +28,7 @@ reading and writing, and it also summarises the M-STrIPES "Patrol details" sheet
 5. **Add Employee**: the dropdowns come from the `categries` tab. Typing a name suggests M-STrIPES officers and fills
    in the Designation and Range. A photo is saved to Google Drive, and the row is written to the sheet with the next ID No.
    **Date of joining present post** is available for every category and is saved as dd-mm-yyyy.
+   **Qualification** is optional text for every category. It needs the column `Qualification` in row 1 of `employee data`; it is never in `getDirectory`.
    **Additional incharge** (Regular employees) holds the other beats or sections an officer looks after, one or more.
    A range can be given only to a Forest Range Officer or a Deputy Range Officer. A place that another officer already has as additional incharge is
    refused as a double entry, with that officer's name; a place with its own regular officer is allowed, with a warning.
