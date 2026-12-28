@@ -157,6 +157,28 @@
     .chartbox{height:260px}
     .grid2{grid-template-columns:1fr 1fr}
   }
+  /* ---------- Employee Records on paper: every column inside the width of an A4 landscape page ---------- */
+  .printlist{display:none}
+  @page reclist{size:A4 landscape;margin:7mm}
+  @media print{
+    body.reclist{page:reclist}
+    .reclist header.main{padding:6px 12px;gap:10px}
+    .reclist header.main .emblem{width:38px;height:38px}
+    .reclist header.main h1{font-size:16px}
+    .reclist .cathead{display:none}
+    .reclist .screenlist{display:none}
+    .reclist #tabcontent{margin-top:0!important}
+    .printlist{display:block}
+    .printlist table{width:calc(100% - 1px);font-size:6.6pt;line-height:1.25}
+    .printlist th,.printlist td{white-space:normal;overflow-wrap:break-word;padding:2px 3px;border:1px solid #b9c4bd;vertical-align:top}
+    .printlist th{position:static;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+    .printlist thead{display:table-header-group}
+    .printlist tr{break-inside:avoid}
+    .printlist .nb{white-space:nowrap}
+    .printlist .muted{font-size:inherit!important}
+    .printlist .st{padding:0;background:none;font-size:inherit}
+    .printlist a{color:inherit;text-decoration:none}
+  }
   @media (max-width:640px){
     header.main{gap:8px;padding:12px 14px} header.main .emblem{width:44px;height:44px} header.main h1{font-size:17px} header.main .right{display:none}
     main{padding:14px} .grid2{grid-template-columns:1fr}
@@ -485,6 +507,7 @@ function setTab(t){ S.tab=t; S.back=null; if(t!=='form') S.editing=null; render(
 
 function render(){
   S.charts.forEach(c=>c.destroy()); S.charts=[];
+  document.body.classList.toggle('reclist',!!S.cat&&S.tab==='records');   // Employee Records prints on A4 landscape
   if(!S.cat){ renderHome(); return; }
   const app=document.getElementById('app');
   const n=catEmployees().length;
@@ -867,14 +890,31 @@ function renderRecords(){
   const pageRows=rows.slice((S.page-1)*PAGE_SIZE,S.page*PAGE_SIZE);
   const el=document.getElementById('tabcontent');
   if(!rows.length){ el.innerHTML=`<div class="card empty">No records match.${catEmployees().length?'':`<br><br><button class="btn" onclick="setTab('form')">+ Add employee</button>`}</div>`; return; }
-  el.innerHTML = `<div class="tablewrap"><table><thead><tr>
+  el.innerHTML = `<div class="tablewrap screenlist"><table><thead><tr>
       ${cols.map(c=>`<th class="${c==='ID No'?'num':''}" onclick="sortBy('${esc(c)}')">${esc(c)}${col===c?(dir>0?' ▲':' ▼'):''}</th>`).join('')}<th>M-STrIPES</th><th class="noprint">Generate report</th><th class="noprint">Actions</th></tr></thead>
     <tbody>${pageRows.map(r=>`<tr>${cols.map(c=>`<td class="${c==='ID No'?'num':''}">${cellHtml(c,r)}</td>`).join('')}<td>${mCell(r)}</td>
       <td class="noprint"><button class="btn ghost small" onclick="empReport(${r._row})">📄 Report</button></td>
       <td class="noprint"><button class="btn ghost small" onclick="editRow(${r._row})">Edit</button> <button class="btn danger small" onclick="delRow(${r._row})">Delete</button></td></tr>`).join('')}</tbody></table></div>
     <div class="pager">Page ${S.page} of ${pages}
       <button class="btn ghost small" ${S.page<=1?'disabled':''} onclick="S.page--;refreshContent()">‹ Prev</button>
-      <button class="btn ghost small" ${S.page>=pages?'disabled':''} onclick="S.page++;refreshContent()">Next ›</button></div>`;
+      <button class="btn ghost small" ${S.page>=pages?'disabled':''} onclick="S.page++;refreshContent()">Next ›</button></div>${printList(rows,cols)}`;
+}
+/* The list as printed: all the filtered records, not only the page on the screen. Photos and empty columns are left out,
+   and a place or status that is the same for everyone is written once above the table, so that the rest fits the paper. */
+const PRINT_ONCE = ['Category','Circle','District','Division','Range','Section','Beat','Basecamp','Scheme',STATUS_COL];
+const NO_BREAK = ['ID No','Mobile No',JOIN_COL];
+function printList(rows,cols){
+  const used=cols.filter(c=>c!=='Photo' && (c===STATUS_COL || rows.some(r=>r[c])));
+  const same=c=>PRINT_ONCE.includes(c) && rows.every(r=>cellHtml(c,r)===cellHtml(c,rows[0]));
+  const once=used.filter(same), shown=used.filter(c=>!same(c));
+  const cls=c=>`${c==='ID No'?'num ':''}${NO_BREAK.includes(c)?'nb':''}`;
+  return `<div class="printlist">${once.length?`<div class="printhead">${once.map(c=>`${esc(c)}: <b>${cellHtml(c,rows[0])}</b>`).join(' · ')}</div>`:''}
+    <table><thead><tr>${shown.map(c=>`<th${c==='ID No'?' class="num"':''}>${esc(c)}</th>`).join('')}<th>M-STrIPES</th></tr></thead>
+    <tbody>${rows.map(r=>`<tr>${shown.map(c=>`<td class="${cls(c)}">${cellHtml(c,r)}</td>`).join('')}<td>${mPrint(r)}</td></tr>`).join('')}</tbody></table></div>`;
+}
+function mPrint(r){
+  const o=M.status==='ok'&&mLink(r);
+  return o ? `<span class="nb">${o.patrols} patrols</span><br><span class="nb">${o.km.toLocaleString('en-IN')} km</span><br><span class="nb">last ${fmtDate(o.last)}</span>` : M.status==='ok'?'Not found':'–';
 }
 function mCell(r){
   if(M.status==='loading'||M.status==='idle') return '<span class="muted">…</span>';
