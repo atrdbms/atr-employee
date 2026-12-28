@@ -770,8 +770,8 @@ function placeStatus(){
       LEVELS.forEach(c=>{ p[c]=L.key.includes(c)?r[c]:''; });
       p.addl=['Beat','Section','Range'].includes(L.level) ? all.filter(o=>addItems(o[ADD_COL]).some(t=>{ const q=addParts(t); return q && samePlace(p,q); })) : [];
       if(L.level==='Circle') p['Circle']=p.name;
-      /* a range outside every division (Strike Force Range) is listed under its district office */
-      if(L.level==='Range' && !p['Division']) p['Division']=`${r['District']||'Circle'} (${r['District']?'district ':''}office)`;
+      /* a range outside every division (Strike Force Range), with its sections and beats, is listed under its district office */
+      if(L.level!=='Circle' && !p['Division']) p['Division']=`${r['District']||'Circle'} (${r['District']?'district ':''}office)`;
       /* a range with no sections or beats: its other officers are posted to the range itself */
       p.team=L.level==='Range' && !posts.some(x=>placeKey(x['Range'])===placeKey(r['Range']) && (x['Section']||x['Beat']))
         ? all.filter(o=>!isL(o) && !o['Section'] && !o['Beat'] && keyOf(L,o)===k && PLACE_LEVELS.some(x=>x.posts.some(d=>isPost(d,o['Designation'])))) : [];
