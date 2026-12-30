@@ -35,10 +35,10 @@ reading and writing, and it also summarises the M-STrIPES "Patrol details" sheet
    A range can be given only to a Forest Range Officer or a Deputy Range Officer. A place that another officer already has as additional incharge is
    refused as a double entry, with that officer's name; a place with its own regular officer is allowed, with a warning.
    The import follows the same rules.
-   **Duty status** records an officer who is on medical or maternity leave, on OD basis (working elsewhere for now), under suspension, absconding or away for another reason (which must be typed),
+   **Duty status** records an officer who is on medical or maternity leave, on OD basis (working elsewhere for now), at a training, under suspension, absconding or away for another reason (which must be typed),
    with a from date and remarks. A blank cell in the sheet means on duty. While an officer is away, another officer can be made
    additional incharge of the same beat, section or range without a warning, also when the officer who is away had it as
-   additional incharge. An officer on OD basis keeps the additional incharge until it is removed with Edit, so only the main posting can be given to
+   additional incharge. An officer on OD basis or at a training keeps the additional incharge until it is removed with Edit, so only the main posting can be given to
    another officer. Nothing is removed automatically. On coming back to duty, a place that was given to someone else meanwhile is refused as a double entry.
    It needs three columns in row 1 of `employee data`: `Duty status`, `Status from`, `Status remarks` (all plain text).
    It is shown only on this site, after the passcode; it is never in `getDirectory`. The import does not read it.

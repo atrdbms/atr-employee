@@ -242,8 +242,8 @@ const JOIN_COL = 'Date of joining present post';
 const QUAL_COL = 'Qualification';
 /* Duty status. A blank cell means on duty. These columns are read with the passcode only: getDirectory in Code.gs must never return them. */
 const STATUS_COL = 'Duty status', STATUS_FROM = 'Status from', STATUS_NOTE = 'Status remarks';
-const ON_DUTY = 'On duty', OTHER_REASON = 'Other reason', ON_OD = 'On OD basis';
-const AWAY = ['Medical leave','Maternity leave',ON_OD,'Suspension','Absconding',OTHER_REASON];
+const ON_DUTY = 'On duty', OTHER_REASON = 'Other reason', ON_OD = 'On OD basis', TRAINING = 'Training';
+const AWAY = ['Medical leave','Maternity leave',ON_OD,TRAINING,'Suspension','Absconding',OTHER_REASON];
 const PAGE_SIZE = 25;
 const CHART_COLOR = '#237a45';
 
@@ -494,9 +494,9 @@ const officerText = r => `${r['Name']}, ${r['Designation']}${r['ID No']?` (ID No
 const isAway = r => !!r[STATUS_COL] && r[STATUS_COL]!==ON_DUTY;
 /* "Medical leave, from 05-12-2026 (remarks)", or "On duty" */
 const statusText = r => isAway(r) ? r[STATUS_COL]+(r[STATUS_FROM]?`, from ${r[STATUS_FROM]}`:'')+(r[STATUS_NOTE]?` (${r[STATUS_NOTE]})`:'') : ON_DUTY;
-/* An officer on duty or on OD basis keeps the additional incharge until it is removed with Edit. One on leave, under
+/* An officer on duty, on OD basis or at a training keeps the additional incharge until it is removed with Edit. One on leave, under
    suspension or absconding does not block it, so another officer can be made incharge meanwhile. */
-const keepsCharge = r => !isAway(r) || r[STATUS_COL]===ON_OD;
+const keepsCharge = r => !isAway(r) || [ON_OD,TRAINING].includes(r[STATUS_COL]);
 /* The officer in the list who already has this place as additional incharge */
 const addHolder = (place,list) => list.find(r=>keepsCharge(r) && addItems(r[ADD_COL]).some(t=>{ const q=addParts(t); return q && samePlace(place,q); }));
 const doubleAdd = (place,r) => `Double entry: ${addText(place)} is already additional incharge of ${officerText(r)}`;
@@ -1454,7 +1454,7 @@ function statusChanged(){
   const status=box.querySelector('select').value, away=status!==ON_DUTY;
   box.querySelectorAll('[data-away]').forEach(d=>{ d.style.display=away?'':'none'; });
   const label=document.getElementById('statusnotelabel');
-  if(label){ label.textContent=status===OTHER_REASON?'Reason':status===ON_OD?'OD place / remarks':'Remarks'; label.classList.toggle('req',status===OTHER_REASON); }
+  if(label){ label.textContent=status===OTHER_REASON?'Reason':status===ON_OD?'OD place / remarks':status===TRAINING?'Training place / remarks':'Remarks'; label.classList.toggle('req',status===OTHER_REASON); }
   const post={}; document.querySelectorAll('#levels select').forEach(s=>post[s.dataset.level]=s.value);
   const place=isHidden(ADD_COL)?null:mainPlace(post), holder=place&&addHolder(place,otherStaff(S.data));
   document.getElementById('statusinfo').textContent = !place ? ''
