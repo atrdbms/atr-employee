@@ -17,6 +17,8 @@ reading and writing, and it also summarises the M-STrIPES "Patrol details" sheet
    with the list of places (Excel and print). Places come from the `categries` tab. A place is filled when its own officer has it as the
    main posting (range: FRO, section: FSO or DyRO, beat: FBO); additional incharge is shown but does not fill it.
    A range outside every division (Strike Force Range) is listed under its district office. Where a range has no sections or beats, its other officers are shown with the range.
+   **Search employee details** (first page) looks through all categories by name, mobile number, ID, EPF number, post or place, and opens the
+   full details with Edit and Report (`searchEmployees` and `showEmployee` in `index.html`). An officer finds only the employees of their own area.
 3. **M-STrIPES link** (matched on Name + Designation, with FBO = Forest Beat Officer, FSO, FRO, DyRO):
    patrols, days, km, observations and last patrol date for each employee, plus a list of officers who appear
    in M-STrIPES but are not yet in the employee database, each with an **Add** button.
