@@ -330,20 +330,18 @@ async function callApi(key, fn, ...args){
 /* ================================================================
    State
    ================================================================ */
-const S = { data:null, cat:null, tab:'dashboard', filters:{}, search:'', homeSearch:'', homeAll:false, places:{status:'Vacant'}, page:1, sort:{col:'ID No',dir:1}, editing:null, imp:null, charts:[] };
+const S = { data:null, cat:null, tab:'dashboard', filters:{}, search:'', homeSearch:'', homeAll:false, places:{status:'Vacant'}, page:1, sort:{col:'Designation',dir:1}, editing:null, imp:null, charts:[] };
 
 function esc(s){ return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
 const uniqKeep = a => [...new Set(a.filter(Boolean))];   // keeps the order given
 function uniq(a){ return [...new Set(a.filter(v=>v!==''&&v!=null))].sort((x,y)=>String(x).localeCompare(String(y),undefined,{numeric:true})); }
-/* Cadre order used wherever designations are listed, per category. Other posts follow, A to Z. */
-const CADRE = {
-  'Regular':['Field Director','District Forest Officer','Administrative Officer','Technical Officer','Technical Assistant','Senior Assistant','Junior Assistant',
-    'Forest Divisional Officer','Forest Range Officer','Deputy Range Officer','Forest Section Officer','Forest Beat Officer','Office subordinate','Driver','Sweeper','Night watchmen'],
-  'Outsourcing':['GIS Analysis','Biologist','Educational Officer','Field Assistant','Technical Assistant','Driver','Basecamp watcher','Animal Tracker'],
-};
-function cadreRank(d,cat){ const k=String(d||'').trim().toLowerCase(); return ((CADRE[cat]||CADRE['Regular']).findIndex(x=>x.toLowerCase()===k)+1) || 99; }
-const byCadre = (a,b,cat=S.cat) => cadreRank(a,cat)-cadreRank(b,cat) || String(a).localeCompare(String(b),undefined,{numeric:true});
-function uniqFor(col,a,cat=S.cat){ const u=uniq(a); return col==='Designation' ? u.sort((x,y)=>byCadre(x,y,cat)) : u; }
+/* Cadre order used wherever designations are listed, the same for Regular and Outsourcing. Other posts follow, A to Z. */
+const CADRE = ['Field Director','Deputy Director','District Forest Officer','Forest Divisional Officer','Forest Range Officer','Deputy Range Officer','Forest Section Officer','Forest Beat Officer','Basecamp watcher','Animal Tracker','Protection watcher','Tiger Tracker',
+  'Administrative Officer','Technical Officer','GIS Analysis','Biologist','Educational Officer','Field Assistant','Technical Assistant','Senior Assistant','Junior Assistant','Office subordinate','Driver','Sweeper','Night watchmen'];
+function cadreRank(d){ const k=String(d||'').trim().toLowerCase(); return (CADRE.findIndex(x=>x.toLowerCase()===k)+1) || 99; }
+const byCadre = (a,b) => cadreRank(a)-cadreRank(b) || String(a).localeCompare(String(b),undefined,{numeric:true});
+const inCadre = list => [...list].sort((a,b)=>byCadre(a['Designation'],b['Designation']));
+function uniqFor(col,a){ const u=uniq(a); return col==='Designation' ? u.sort(byCadre) : u; }
 /* Staff posted above a level have no value there: report them under their office
    (e.g. Circle office staff have no Division) instead of "(Not applicable)". */
 const OFFICES_ABOVE = { 'Division':['Circle office','District office'], 'Range':['Circle office','District office','Division office'] };
@@ -609,7 +607,7 @@ function searchEmployees(text){
     const rank = id===q ? 0 : key.startsWith(letters)&&letters ? 1 : joined||words.every(w=>name.includes(w)) ? 2 : 3;
     found.push({r,rank});
   });
-  return found.sort((a,b)=>a.rank-b.rank||String(a.r['Name']).localeCompare(String(b.r['Name']))).map(x=>x.r);
+  return found.sort((a,b)=>a.rank-b.rank||byCadre(a.r['Designation'],b.r['Designation'])||String(a.r['Name']).localeCompare(String(b.r['Name']))).map(x=>x.r);
 }
 function renderHits(){
   const el=document.getElementById('emphits'); if(!el) return;
@@ -671,13 +669,13 @@ function abstractHtml(cats){
     </div>
     <h4 style="margin:16px 0 8px">Designation-wise employees</h4>
     <div class="tablewrap" style="max-height:420px"><table><thead><tr><th>Category</th><th>Designation</th><th class="num">Posts listed</th><th class="num">Employees</th><th class="num">Not yet entered</th></tr></thead><tbody>
-      ${cats.map(c=>uniqFor('Designation',Mst.filter(r=>r['Category']===c).map(r=>r['Designation']),c).map(d=>{ const p=cnt(Mst,r=>r['Category']===c&&r['Designation']===d), e=cnt(E,r=>r['Category']===c&&r['Designation']===d); return `<tr><td>${esc(c)}</td><td>${esc(d)}</td><td class="num">${p}</td><td class="num">${numLink(e,{'Designation':d},c)}</td><td class="num">${Math.max(0,p-e)||'–'}</td></tr>`; }).join('')).join('')}
+      ${cats.map(c=>uniqFor('Designation',Mst.filter(r=>r['Category']===c).map(r=>r['Designation'])).map(d=>{ const p=cnt(Mst,r=>r['Category']===c&&r['Designation']===d), e=cnt(E,r=>r['Category']===c&&r['Designation']===d); return `<tr><td>${esc(c)}</td><td>${esc(d)}</td><td class="num">${p}</td><td class="num">${numLink(e,{'Designation':d},c)}</td><td class="num">${Math.max(0,p-e)||'–'}</td></tr>`; }).join('')).join('')}
     </tbody></table></div>
   </div>`;
 }
 function exportAbstract(){
   const cats=categories(), E=S.data.employees, Mst=S.data.master, rows=[];
-  cats.forEach(c=>uniqFor('Designation',Mst.filter(r=>r['Category']===c).map(r=>r['Designation']),c).forEach(d=>{
+  cats.forEach(c=>uniqFor('Designation',Mst.filter(r=>r['Category']===c).map(r=>r['Designation'])).forEach(d=>{
     const p=Mst.filter(r=>r['Category']===c&&r['Designation']===d).length, e=E.filter(r=>r['Category']===c&&r['Designation']===d).length;
     rows.push({'Category':c,'Designation':d,'Posts listed':p,'Employees':e,'Not yet entered':Math.max(0,p-e)}); }));
   download(`ATR_staff_abstract_${stamp()}.csv`,rows,['Category','Designation','Posts listed','Employees','Not yet entered']);
@@ -816,7 +814,7 @@ function mstripesReport(rows){
   const head='<div class="card" style="margin-top:16px"><h3>M-STrIPES link (matched on Name + Designation)</h3>';
   if(M.status==='loading'||M.status==='idle') return head+'<div class="muted">Loading M-STrIPES patrol data…</div></div>';
   if(M.status==='error') return head+`<div class="muted">M-STrIPES data could not be loaded: ${esc(M.err)}</div></div>`;
-  const linked=rows.map(r=>[r,mLink(r)]).filter(x=>x[1]).sort((a,b)=>b[1].km-a[1].km);
+  const linked=rows.map(r=>[r,mLink(r)]).filter(x=>x[1]).sort((a,b)=>byCadre(a[0]['Designation'],b[0]['Designation'])||b[1].km-a[1].km);
   const used=new Set(catEmployees().map(mLink).filter(Boolean));
   const ab=catAbbrs();
   const missing=M.list.filter(o=>!used.has(o) && ab.has(abbr(o.desig))
@@ -1118,13 +1116,13 @@ function download(name,rows,cols){
 }
 function stamp(){ return new Date().toISOString().slice(0,10); }
 function exportCSV(){
-  const rows=filteredRows().map(r=>{ const o=mLink(r); return Object.assign({},r,{ 'M-STrIPES patrols':o?o.patrols:'', 'M-STrIPES days':o?o.days:'', 'M-STrIPES km':o?o.km:'', 'M-STrIPES last patrol':o?fmtDate(o.last):'' }); });
+  const rows=inCadre(filteredRows()).map(r=>{ const o=mLink(r); return Object.assign({},r,{ 'M-STrIPES patrols':o?o.patrols:'', 'M-STrIPES days':o?o.days:'', 'M-STrIPES km':o?o.km:'', 'M-STrIPES last patrol':o?fmtDate(o.last):'' }); });
   const extra=M.status==='ok'?['M-STrIPES patrols','M-STrIPES days','M-STrIPES km','M-STrIPES last patrol']:[];
   download(`ATR_${S.cat}_employees_${stamp()}.csv`,rows,visibleHeaders().filter(h=>h!=='Photo').concat(extra));
 }
 function exportMstripes(){
   const cols=['Name','Designation','Mobile No','Division','Range','Section','Beat','Employee ID'].filter(c=>S.data.headers.includes(c));
-  download(`ATR_${S.cat}_MSTrIPES_staff_${stamp()}.csv`,filteredRows(),cols);
+  download(`ATR_${S.cat}_MSTrIPES_staff_${stamp()}.csv`,inCadre(filteredRows()),cols);
 }
 
 /* ================================================================
@@ -1438,7 +1436,7 @@ function downloadXlsx(fileName,sheets){
   const a=document.createElement('a'); a.href=URL.createObjectURL(zipFile(files)); a.download=fileName; a.click();
 }
 const importCols=()=>S.data.headers.filter(c=>canImport(c) && !isStatusCol(c) && c!=='ID No' && c!=='Category');
-function exportXlsx(){ downloadXlsx(`ATR_${S.cat}_employees_${stamp()}.xlsx`,[{ name:'Employees', cols:S.data.headers.filter(canImport), rows:catEmployees() }]); }
+function exportXlsx(){ downloadXlsx(`ATR_${S.cat}_employees_${stamp()}.xlsx`,[{ name:'Employees', cols:S.data.headers.filter(canImport), rows:inCadre(catEmployees()) }]); }
 function exportTemplate(){
   downloadXlsx(`ATR_${S.cat}_import_format.xlsx`,[{ name:'Employees', cols:importCols(), rows:[] },
     { name:'Posts list', cols:S.data.masterHeaders.filter(c=>c!=='Category'), rows:catMaster() }]);
