@@ -330,7 +330,7 @@ async function callApi(key, fn, ...args){
 /* ================================================================
    State
    ================================================================ */
-const S = { data:null, cat:null, tab:'dashboard', filters:{}, search:'', homeSearch:'', homeAll:false, places:{status:'Vacant'}, page:1, sort:{col:'ID No',dir:1}, editing:null, prefill:null, imp:null, charts:[] };
+const S = { data:null, cat:null, tab:'dashboard', filters:{}, search:'', homeSearch:'', homeAll:false, places:{status:'Vacant'}, page:1, sort:{col:'ID No',dir:1}, editing:null, imp:null, charts:[] };
 
 function esc(s){ return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
 const uniqKeep = a => [...new Set(a.filter(Boolean))];   // keeps the order given
@@ -811,7 +811,7 @@ function additionalReport(rows){
       </tbody></table></div>`:'<div class="muted">No officer in this view has an additional incharge. Use Edit on an officer to add one.</div>'}</div>`;
 }
 const addHtml = v => String(v||'').split(';').map(x=>esc(x.trim())).filter(Boolean).join('<br>');
-/* M-STrIPES link report: patrol work of employees + officers in M-STrIPES not yet in the database */
+/* M-STrIPES link report: patrol work of employees */
 function mstripesReport(rows){
   const head='<div class="card" style="margin-top:16px"><h3>M-STrIPES link (matched on Name + Designation)</h3>';
   if(M.status==='loading'||M.status==='idle') return head+'<div class="muted">Loading M-STrIPES patrol data…</div></div>';
@@ -820,8 +820,7 @@ function mstripesReport(rows){
   const used=new Set(catEmployees().map(mLink).filter(Boolean));
   const ab=catAbbrs();
   const missing=M.list.filter(o=>!used.has(o) && ab.has(abbr(o.desig))
-      && (!S.filters['Division']||placeKey(o.division)===placeKey(S.filters['Division'])) && (!S.filters['Range']||placeKey(o.range)===placeKey(S.filters['Range'])))
-    .sort((a,b)=>a.division.localeCompare(b.division)||a.range.localeCompare(b.range)||a.name.localeCompare(b.name));
+      && (!S.filters['Division']||placeKey(o.division)===placeKey(S.filters['Division'])) && (!S.filters['Range']||placeKey(o.range)===placeKey(S.filters['Range'])));
   const km=linked.reduce((s,x)=>s+x[1].km,0), days=linked.reduce((s,x)=>s+x[1].days,0), obs=linked.reduce((s,x)=>s+x[1].obs,0);
   return `${head}
     <div class="kpis" style="margin-top:4px">
@@ -834,19 +833,9 @@ function mstripesReport(rows){
     ${linked.length?`<h4 style="margin:8px 0">Patrol summary of employees</h4><div class="tablewrap" style="max-height:420px"><table><thead><tr><th>Name</th><th>Designation</th><th>Range (database)</th><th>M-STrIPES posting (latest month)</th><th>Beats (latest month)</th><th class="num">Patrols</th><th class="num">Days</th><th class="num">Km</th><th class="num">Observations</th><th>Last patrol</th><th class="noprint">Generate report</th></tr></thead><tbody>
       ${linked.map(([r,o])=>`<tr><td>${esc(r['Name'])}</td><td>${esc(r['Designation'])}</td><td>${esc(r['Range'])}</td><td>${postingHtml(r,o)}</td><td>${esc(o.beats)}</td><td class="num">${o.patrols}</td><td class="num">${o.days}</td><td class="num">${o.km.toLocaleString('en-IN')}</td><td class="num">${o.obs}</td><td>${fmtDate(o.last)}</td><td class="noprint"><button class="btn ghost small" onclick="empReport(${r._row})">📄 Report</button></td></tr>`).join('')}
       </tbody></table></div>`:'<div class="muted">No employee in this view matches an M-STrIPES officer yet.</div>'}
-    ${missing.length?`<h4 style="margin:16px 0 4px">In M-STrIPES but not yet in the employee database</h4>
-      <div class="muted" style="font-size:12px;margin-bottom:8px">Click <b>Add</b> to create the employee with Name and Designation filled in from M-STrIPES.</div>
-      <div class="tablewrap" style="max-height:380px"><table><thead><tr><th>Name (M-STrIPES)</th><th>Designation</th><th>Division (latest)</th><th>Range (latest)</th><th>Latest month</th><th class="num">Patrols</th><th>Last patrol</th><th class="noprint"></th></tr></thead><tbody>
-      ${missing.map(o=>`<tr><td>${esc(o.name)}</td><td>${esc(o.desig)}</td><td>${esc(o.division)}</td><td title="${esc(o.prev?'Earlier: '+o.prev:'')}">${esc(o.range)}${o.prev?' <span class="muted" style="font-size:12px">(moved)</span>':''}</td><td>${esc(monthLabel(o.month))}</td><td class="num">${o.patrols}</td><td>${fmtDate(o.last)}</td><td class="noprint"><button class="btn ghost small" onclick="addFromMstripes(${M.list.indexOf(o)})">+ Add</button></td></tr>`).join('')}
-      </tbody></table></div>`:''}
   </div>`;
 }
 function desigFromAbbr(a){ return uniq(catMaster().map(r=>r['Designation'])).find(d=>abbr(d)===abbr(a)) || ''; }
-function addFromMstripes(i){
-  const o=M.list[i]; if(!o) return;
-  S.prefill={ 'Name':o.name, 'Designation':desigFromAbbr(o.desig), 'Range':masterPlace('Range',o.range), 'Division':masterPlace('Division',o.division) };
-  S.editing=null; S.tab='form'; render();
-}
 
 /* Posts listed in the master ("categries") vs employees in position, per designation. */
 function postsReport(rows,master){
@@ -1464,9 +1453,8 @@ function exportNotAdded(){
    ================================================================ */
 let formPhoto=null;
 function renderForm(){
-  const e=S.editing||S.prefill||{};
+  const e=S.editing||{};
   const isEdit=!!S.editing;
-  S.prefill=null;
   formPhoto=null;
   const has=c=>visibleHeaders().includes(c);
   const text=(c,type,extra)=>has(c)?`<div><label class="${extra&&extra.req?'req':''}">${esc(c)}</label><input type="${type||'text'}" name="${esc(c)}" value="${esc(e[c])}" ${extra&&extra.attrs||''}><div class="err" data-err="${esc(c)}"></div></div>`:'';
