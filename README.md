@@ -20,8 +20,8 @@ reading and writing, and it also summarises the M-STrIPES "Patrol details" sheet
    **Search employee details** (first page) looks through all categories by name, mobile number, ID, EPF number, post or place, and opens the
    full details with Edit and Report (`searchEmployees` and `showEmployee` in `index.html`). An officer finds only the employees of their own area.
 3. **M-STrIPES link** (matched on Name + Designation, with FBO = Forest Beat Officer, FSO, FRO, DyRO):
-   patrols, days, km, observations and last patrol date for each employee, plus a list of officers who appear
-   in M-STrIPES but are not yet in the employee database, each with an **Add** button.
+   patrols, days, km, observations and last patrol date for each employee.
+   Officers in M-STrIPES who are not in the employee database are only counted, not listed.
 4. **Employee Records**: the same columns as the `employee data` tab, plus an M-STrIPES column. You can filter by
    Designation, Place of working, District, Division, Range, Section, Beat, Basecamp, Scheme and M-STrIPES link, and search.
    Scheme is not used for Regular employees, so it is shown only for the other categories.
