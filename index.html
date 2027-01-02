@@ -260,8 +260,8 @@ const JOIN_COL = 'Date of joining present post';
 const QUAL_COL = 'Qualification';
 /* Duty status. A blank cell means on duty. These columns are read with the passcode only: getDirectory in Code.gs must never return them. */
 const STATUS_COL = 'Duty status', STATUS_FROM = 'Status from', STATUS_NOTE = 'Status remarks';
-const ON_DUTY = 'On duty', OTHER_REASON = 'Other reason', ON_OD = 'On OD basis', TRAINING = 'Training';
-const AWAY = ['Medical leave','Maternity leave',ON_OD,TRAINING,'Suspension','Absconding',OTHER_REASON];
+const ON_DUTY = 'On duty', OTHER_REASON = 'Other reason', ON_OD = 'On OD basis', TRAINING = 'Training', RETIRED = 'Retirement from Service';
+const AWAY = ['Medical leave','Maternity leave',ON_OD,TRAINING,'Suspension','Absconding',RETIRED,OTHER_REASON];
 const PAGE_SIZE = 25;
 const CHART_COLOR = '#237a45';
 
@@ -508,6 +508,10 @@ function samePlace(a,b){
 const everyone = data => data.everyone||data.employees;   // the whole list, also when the page shows only the officer's own area
 const officerText = r => `${r['Name']}, ${r['Designation']}${r['ID No']?` (ID No ${r['ID No']})`:''}`;
 const isAway = r => !!r[STATUS_COL] && r[STATUS_COL]!==ON_DUTY;
+/* A retired officer's record is kept, but the post is vacant and the person is not in the staff counts and lists,
+   only under the Duty status filter and in the search of the first page. */
+const isRetired = r => r[STATUS_COL]===RETIRED;
+const inService = () => S.data.employees.filter(r=>!isRetired(r));
 /* "Medical leave, from 05-12-2026 (remarks)", or "On duty" */
 const statusText = r => isAway(r) ? r[STATUS_COL]+(r[STATUS_FROM]?`, from ${r[STATUS_FROM]}`:'')+(r[STATUS_NOTE]?` (${r[STATUS_NOTE]})`:'') : ON_DUTY;
 /* An officer on duty, on OD basis or at a training keeps the additional incharge until it is removed with Edit. One on leave, under
@@ -519,7 +523,7 @@ const doubleAdd = (place,r) => `Double entry: ${addText(place)} is already addit
 /* The regular officer posted at this place: beat officer, section or deputy range officer, range officer */
 const PLACE_POSTS = { 'Beat':['Forest Beat Officer'], 'Section':['Forest Section Officer','Deputy Range Officer'], 'Range':[RANGE_OFFICER] };
 const placeOfficer = (place,list) => {
-  const own=list.filter(r=>PLACE_POSTS[addLevel(place)].some(d=>isPost(d,r['Designation'])) && isMainPost(place,r));
+  const own=list.filter(r=>!isRetired(r) && PLACE_POSTS[addLevel(place)].some(d=>isPost(d,r['Designation'])) && isMainPost(place,r));
   return own.find(r=>!isAway(r)) || own[0];
 };
 const hasOfficer = (place,r) => `${addText(place)} has its own regular officer: ${officerText(r)}`;
@@ -546,7 +550,7 @@ function render(){
   document.body.classList.toggle('dashprint',!!S.cat&&S.tab==='dashboard');
   if(!S.cat){ renderHome(); return; }
   const app=document.getElementById('app');
-  const n=catEmployees().length;
+  const n=catEmployees().filter(r=>!isRetired(r)).length;
   app.innerHTML = `
     <div class="cathead"><button class="btn ghost small noprint" onclick="goHome()">‹ Change category</button><h2>${esc(S.cat)} Employees</h2><span class="pill">${n} record${n===1?'':'s'}</span></div>
     <div class="tabs">
@@ -568,7 +572,7 @@ function renderHome(){
   const icon = c => c==='Regular'
     ? '<svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="#14532d" stroke-width="2"><path d="M12 2l7 4v6c0 5-3.5 8.5-7 10-3.5-1.5-7-5-7-10V6z"/><path d="M9 12l2 2 4-4"/></svg>'
     : '<svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="#14532d" stroke-width="2"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.8-3.6 3.4-5.5 6.5-5.5s5.7 1.9 6.5 5.5"/><circle cx="17.5" cy="9" r="2.5"/><path d="M16 14.6c2.7.2 4.6 2 5.3 4.9"/></svg>';
-  const total=S.data.employees.length;
+  const total=inService().length;
   document.getElementById('app').innerHTML = `
     <div class="welcome"><div><h2>Select Employee Category</h2><div class="muted">Choose a category to view records, filters, reports and charts.</div></div>
       <div class="muted">Total employees in database: <b style="color:var(--ink)">${total}</b>${hasPlaces('Regular')?` &nbsp;<button class="btn small noprint" onclick="openPlaces()">Filled and vacant report ›</button>`:''}</div></div>
@@ -576,7 +580,7 @@ function renderHome(){
       <input type="search" id="empq" value="${esc(S.homeSearch)}" autocomplete="off" placeholder="Name, mobile number, ID, post or place">
       <div class="hits" id="emphits" aria-live="polite"></div></div>
     <div class="catgrid">${cats.map(c=>{
-      const emps=S.data.employees.filter(r=>r['Category']===c);
+      const emps=inService().filter(r=>r['Category']===c);
       const posts=S.data.master.filter(r=>r['Category']===c);
       return `<div class="catcard" onclick="openCat('${esc(c)}')" role="button" tabindex="0">
         <div class="ic">${icon(c)}</div>
@@ -645,7 +649,7 @@ function showEmployee(row){
 }
 /* Abstract: Regular vs Outsourcing staff, overall and division-wise */
 function abstractHtml(cats){
-  const E=S.data.employees, Mst=S.data.master;
+  const E=inService(), Mst=S.data.master;
   const cnt=(arr,f)=>arr.filter(f).length;
   const catRows=cats.map(c=>{ const p=cnt(Mst,r=>r['Category']===c), e=cnt(E,r=>r['Category']===c);
     return {c,p,e,v:Math.max(0,p-e),d:uniq(Mst.filter(r=>r['Category']===c).map(r=>r['Designation'])).length}; });
@@ -674,7 +678,7 @@ function abstractHtml(cats){
   </div>`;
 }
 function exportAbstract(){
-  const cats=categories(), E=S.data.employees, Mst=S.data.master, rows=[];
+  const cats=categories(), E=inService(), Mst=S.data.master, rows=[];
   cats.forEach(c=>uniqFor('Designation',Mst.filter(r=>r['Category']===c).map(r=>r['Designation'])).forEach(d=>{
     const p=Mst.filter(r=>r['Category']===c&&r['Designation']===d).length, e=E.filter(r=>r['Category']===c&&r['Designation']===d).length;
     rows.push({'Category':c,'Designation':d,'Posts listed':p,'Employees':e,'Not yet entered':Math.max(0,p-e)}); }));
@@ -690,6 +694,7 @@ function filteredRows(exceptCol){
     for(const c of FILTER_COLS){ if(c!==exceptCol && !matches(r,c)) return false; }
     if(S.filters._m && exceptCol!=='_m' && (S.filters._m==='Linked') !== !!mLink(r)) return false;
     if(S.filters._a && exceptCol!=='_a' && (S.filters._a==='Yes') !== !!r[ADD_COL]) return false;
+    if(isRetired(r) && S.filters._s!==RETIRED) return false;
     if(S.filters._s && exceptCol!=='_s' && S.filters._s!==(isAway(r)?r[STATUS_COL]:ON_DUTY)) return false;
     if(q && exceptCol===undefined){
       const hay=[r['Name'],r['Employee ID'],r['Mobile No'],r['EPF No'],r['ID No']].join(' ').toLowerCase();
@@ -733,7 +738,9 @@ function setFilter(c,v){ S.filters[c]=v; S.page=1; render(); }
 function clearFilters(){ S.filters={}; S.search=''; S.page=1; render(); }
 function refreshContent(){ S.charts.forEach(c=>c.destroy()); S.charts=[]; S.tab==='dashboard'?renderDashboard():renderRecords(); }
 function updateCount(n){
-  document.getElementById('fcount').innerHTML = `Showing <b>${n}</b> of ${catEmployees().length} ${esc(S.cat)} employees`;
+  const all=catEmployees(), gone=all.filter(isRetired).length, retiredOnly=S.filters._s===RETIRED;
+  document.getElementById('fcount').innerHTML = `Showing <b>${n}</b> of ${retiredOnly?gone:all.length-gone} ${retiredOnly?'retired ':''}${esc(S.cat)} employees`
+    + (gone&&!retiredOnly?` · Retired, not counted: ${numLink(gone,{_s:RETIRED},S.cat)}`:'');
   document.getElementById('printhead').innerHTML = `<b>${esc(S.cat)} Employees – ${S.tab==='dashboard'?'Summary Report':'Employee List'}</b> · ${esc(filterSummary())} · ${n} records · ${esc(S.data.loadedAt)}`;
 }
 
@@ -870,7 +877,7 @@ const placeRows = cat => S.data.master.filter(r=>r['Category']===cat && PLACE_LE
 const hasPlaces = (cat=S.cat) => placeRows(cat).length>0;
 /* {list:[{level, name, Circle…Beat, officers, addl, status}], outside:[officers of these posts not at any listed place]} */
 function placeStatus(){
-  const posts=placeRows(S.cat), all=everyone(S.data).filter(r=>r['Category']===S.cat), placed=new Set(), list=[];
+  const posts=placeRows(S.cat), all=everyone(S.data).filter(r=>r['Category']===S.cat && !isRetired(r)), placed=new Set(), list=[];
   const keyOf=(L,r)=>L.key.map(k=>placeKey(r[k])).join('|');
   PLACE_LEVELS.forEach(L=>{
     const isL=r=>L.posts.some(d=>isPost(d,r['Designation'])), at=new Map(), seen=new Set();
@@ -1471,7 +1478,7 @@ function renderForm(){
       ${has(STATUS_COL)?`<fieldset id="statusbox"><legend>Duty status</legend>
         <div class="form">
           <div><label>${STATUS_COL}</label><select name="${STATUS_COL}" onchange="statusChanged()">${uniqKeep([ON_DUTY,...AWAY,e[STATUS_COL]]).map(o=>`<option ${o===(e[STATUS_COL]||ON_DUTY)?'selected':''}>${esc(o)}</option>`).join('')}</select></div>
-          ${has(STATUS_FROM)?`<div data-away><label>From date</label><input type="date" name="${STATUS_FROM}" value="${esc(toIsoDate(e[STATUS_FROM]))}" min="1950-01-01"><div class="err" data-err="${STATUS_FROM}"></div></div>`:''}
+          ${has(STATUS_FROM)?`<div data-away><label id="statusfromlabel">From date</label><input type="date" name="${STATUS_FROM}" value="${esc(toIsoDate(e[STATUS_FROM]))}" min="1950-01-01"><div class="err" data-err="${STATUS_FROM}"></div></div>`:''}
           ${has(STATUS_NOTE)?`<div data-away><label id="statusnotelabel">Remarks</label><input type="text" name="${STATUS_NOTE}" value="${esc(e[STATUS_NOTE])}" maxlength="200"><div class="err" data-err="${STATUS_NOTE}"></div></div>`:''}
         </div>
         <div class="muted" id="statusinfo" role="status" style="font-size:13px;margin-top:10px"></div>
@@ -1519,9 +1526,11 @@ function statusChanged(){
   box.querySelectorAll('[data-away]').forEach(d=>{ d.style.display=away?'':'none'; });
   const label=document.getElementById('statusnotelabel');
   if(label){ label.textContent=status===OTHER_REASON?'Reason':status===ON_OD?'OD place / remarks':status===TRAINING?'Training place / remarks':'Remarks'; label.classList.toggle('req',status===OTHER_REASON); }
+  const from=document.getElementById('statusfromlabel'); if(from) from.textContent=status===RETIRED?'Date of retirement':'From date';
   const post={}; document.querySelectorAll('#levels select').forEach(s=>post[s.dataset.level]=s.value);
   const place=isHidden(ADD_COL)?null:mainPlace(post), holder=place&&addHolder(place,otherStaff(S.data));
   document.getElementById('statusinfo').textContent = !place ? ''
+    : status===RETIRED ? `${addText(place)} will be counted as vacant.${holder?` ${officerText(holder)} is additional incharge of it.`:' Post the new officer there, or give it to another officer under Additional incharge.'}`
     : away ? (holder?`${officerText(holder)} is incharge of ${addText(place)}.`
       : `No other officer is incharge of ${addText(place)} yet. To give it, save this record, then use Edit on the other officer and add it under Additional incharge.`)
     : holder && S.editing ? `${officerText(holder)} is still additional incharge of ${addText(place)}. If it is no longer needed, use Edit on that officer to remove it.` : '';
@@ -1710,6 +1719,7 @@ async function submitForm(){
     else{
       const d=f.querySelector(`[name="${STATUS_FROM}"]`), old=S.editing?S.editing[STATUS_FROM]:'';
       if(d && (d.validity.badInput || (rec[STATUS_FROM] && rec[STATUS_FROM]<'1950-01-01'))) errs[STATUS_FROM]='Enter a valid date';
+      else if(rec[STATUS_COL]===RETIRED && rec[STATUS_FROM]>todayIso()) errs[STATUS_FROM]='Choose Retirement from Service only after the officer has retired';
       rec[STATUS_FROM]=rec[STATUS_FROM]?fmtDate(rec[STATUS_FROM]):(old && !toIsoDate(old)?old:'');   // keep sheet text the date box could not show
       if(rec[STATUS_COL]===OTHER_REASON && !rec[STATUS_NOTE]) errs[STATUS_NOTE]='Type the reason';
     }
