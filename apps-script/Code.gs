@@ -27,6 +27,25 @@ const OPEN_ACTIONS = ['getDirectory'];
 // Columns that must be stored as text (keeps leading zeros in mobile / EPF numbers, and dates as dd-mm-yyyy).
 const TEXT_COLUMNS = ['Mobile No', 'EPF No', 'Employee ID', 'Date of joining present post', 'Status from'];
 
+// Changes to these columns wait in the PENDING_SHEET tab until the Admin accepts them; every other column is saved at once.
+// When one column of a group changes, the whole group waits together, so that a posting or a duty status is never half changed.
+const APPROVAL = {
+  'Name': ['Name'],
+  'Designation': ['Designation'],
+  'Place of working': ['Category', 'Place of working', 'Circle', 'District', 'Division', 'Range', 'Section', 'Beat', 'Basecamp'],
+  'Mobile No': ['Mobile No'],
+  'Additional incharge': ['Additional incharge'],
+  'Duty status': ['Duty status', 'Status from', 'Status remarks']
+};
+const PENDING_SHEET = 'Pending changes';
+const PENDING_COLS = ['Request No', 'Sent on', 'Sent by', 'ID No', 'Name', 'Changes', 'Status', 'Decided on', 'Decided by', 'Remarks', 'Data'];
+const WAITING = 'Waiting', ACCEPTED = 'Accepted', REJECTED = 'Rejected';
+const DECIDED_DAYS = 15;   // an accepted or rejected request is still shown on the website for this many days
+const ADDED_COL = 'Added at login';   // written by LoginLog.gs of atr-dbms; empty = the office has checked the record
+
+// Login service of ATR-DBMS (loginApiUrl in atr-dbms/app-config.json). It tells who sends a request and whether that is the Admin.
+const LOGIN_API_URL = 'https://script.google.com/macros/s/AKfycbwvmGPHFnjDk7HLuOZHKKPa44dZyuRMwQZSj-3gWrCF70ySaoGEfAQZNsj9m9OTT0p-Mw/exec';
+
 /* ------------------------------------------------------------------ */
 /* Entry points                                                         */
 /* ------------------------------------------------------------------ */
@@ -42,11 +61,11 @@ function doGet(e) {
     .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL);
 }
 
-/** JSON API used by the GitHub Pages website. Body: {"action": "...", "args": [...], "key": "..."} */
+/** JSON API used by the GitHub Pages website. Body: {"action": "...", "args": [...], "key": "...", "email": "...", "token": "..."}; email and token = the ATR-DBMS login */
 function doPost(e) {
   let req = {};
   try { req = JSON.parse(e.postData.contents || '{}'); } catch (err) { return json_({ error: 'Bad request' }); }
-  return json_(handle_(req.action, req.args || [], req.key));
+  return json_(handle_(req.action, req.args || [], req.key, { email: req.email, token: req.token }));
 }
 
 /** Same API for pages served by this script (google.script.run). */
@@ -54,16 +73,18 @@ function apiCall(action, args, key) {
   return handle_(action, args || [], key);
 }
 
-function handle_(action, args, key) {
+function handle_(action, args, key, login) {
   try {
     if (PASSCODE && OPEN_ACTIONS.indexOf(action) < 0 && String(key || '').trim() !== PASSCODE) return { error: 'AUTH', message: 'Passcode required' };
     switch (action) {
       case 'ping': return { ok: true };
       case 'getAppData': return { ok: true, data: getAppData_() };
       case 'getDirectory': return { ok: true, data: getDirectory_() };
-      case 'saveEmployee': return { ok: true, data: saveEmployee_(args[0]) };
+      case 'saveEmployee': return { ok: true, data: saveEmployee_(args[0], login) };
       case 'saveEmployees': return { ok: true, data: saveEmployees_(args[0]) };
       case 'deleteEmployee': return { ok: true, data: deleteEmployee_(args[0], args[1]) };
+      case 'getAccess': { const who = who_(login); return { ok: true, data: { admin: who.admin, name: who.name } }; }
+      case 'decideChange': return { ok: true, data: decideChange_(args[0], args[1] === true, args[2], login) };
       case 'getMstripes': return { ok: true, data: getMstripes_(args[0] === true) };
       default: return { error: 'Unknown action' };
     }
@@ -114,6 +135,7 @@ function getAppData_() {
     employees: data.rows,
     masterHeaders: master.headers,
     master: master.rows,
+    pending: pendingList_(ss),
     loadedAt: Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'dd-MM-yyyy HH:mm'),
     sheetUrl: ss.getUrl()
   };
@@ -169,9 +191,15 @@ function savePhoto_(dataUrl, name) {
   return 'https://drive.google.com/thumbnail?id=' + file.getId() + '&sz=w400';
 }
 
-/** Add (no _row) or update (with _row) one employee. Returns fresh app data. */
-function saveEmployee_(rec) {
+/**
+ * Add (no _row) or update (with _row) one employee. Returns fresh app data.
+ * An update by anybody except the Admin does not change the APPROVAL columns: they go to the "Pending changes" tab, and
+ * "held" in the answer names them.
+ */
+function saveEmployee_(rec, login) {
   if (!rec || !rec['Name']) throw new Error('Name is required');
+  const who = Number(rec._row) ? who_(login) : null;   // asked before the lock: it takes a second or two
+  let held = [];
   const lock = LockService.getScriptLock();
   lock.waitLock(20000);
   try {
@@ -186,6 +214,7 @@ function saveEmployee_(rec) {
       if (idCol >= 0 && cell_(current[idCol]) !== cell_(rec['ID No'])) {
         throw new Error('This record was changed by someone else. Please refresh and try again.');
       }
+      if (!who.admin) held = holdChanges_(headers, current, rec, who);
     } else {
       rowNum = sheet.getLastRow() + 1;
       if (idCol >= 0) {
@@ -209,7 +238,9 @@ function saveEmployee_(rec) {
   } finally {
     lock.releaseLock();
   }
-  return getAppData_();
+  const data = getAppData_();
+  data.held = held;
+  return data;
 }
 
 /** Add many employees in one write (website import, already checked for duplicates). Returns fresh app data. */
@@ -257,10 +288,143 @@ function deleteEmployee_(rowNum, idNo) {
       throw new Error('This record was changed by someone else. Please refresh and try again.');
     }
     sheet.deleteRow(rowNum);
+    // the ID No can be given again: a waiting change must never reach another person
+    const p = pendingRows_(ss_());
+    p.rows.forEach(function (q) {
+      if (q['Status'] === WAITING && q['ID No'] === cell_(idNo)) decided_(p.sheet, q._row, REJECTED, '', 'The employee was deleted');
+    });
   } finally {
     lock.releaseLock();
   }
   return getAppData_();
+}
+
+/* ------------------------------------------------------------------ */
+/* Approval by the Admin                                                */
+/* ------------------------------------------------------------------ */
+
+/** Who sends this request, from the ATR-DBMS login: {admin, name}. Anything unclear is not the Admin. */
+function who_(login) {
+  const none = { admin: false, name: '' };
+  if (!login || !login.email || !login.token) return none;
+  try {
+    const r = JSON.parse(UrlFetchApp.fetch(LOGIN_API_URL, { method: 'post', contentType: 'text/plain;charset=utf-8', muteHttpExceptions: true,
+      payload: JSON.stringify({ action: 'access', email: String(login.email), token: String(login.token) }) }).getContentText());
+    if (!r.ok || !r.access) return none;
+    return { admin: r.admin === true, name: [r.name, r.designation].filter(function (v, i, a) { return v && a.indexOf(v) === i; }).join(', ') };
+  } catch (err) { return none; }
+}
+
+/** Run once in the editor after pasting this version: it asks for the permission to reach the login service. */
+function checkLoginService() {
+  Logger.log(UrlFetchApp.fetch(LOGIN_API_URL).getContentText());
+}
+
+/**
+ * Takes the changed APPROVAL groups out of rec (the present values stay in the sheet) and notes them as one waiting request.
+ * rec._base = the values the page had when the form was opened: a column not touched in the form is not a change, even when
+ * the sheet has a newer value. Returns the names of the groups.
+ */
+function holdChanges_(headers, current, rec, who) {
+  const now = {}, base = rec._base || {}, before = {}, after = {}, groups = [];
+  const same = function (a, b) { return cell_(a).replace(/\s+/g, ' ') === cell_(b).replace(/\s+/g, ' '); };   // a list on the page shows two spaces as one
+  headers.forEach(function (h, i) { if (h) now[h] = cell_(current[i]); });
+  Object.keys(APPROVAL).forEach(function (g) {
+    const cols = APPROVAL[g].filter(function (c) { return now[c] !== undefined; });
+    const changed = cols.some(function (c) {
+      return rec[c] !== undefined && !same(rec[c], now[c]) && (base[c] === undefined || !same(rec[c], base[c]));
+    });
+    cols.forEach(function (c) {
+      if (changed) { before[c] = now[c]; after[c] = rec[c] === undefined ? now[c] : cell_(rec[c]); }
+      rec[c] = now[c];
+    });
+    if (changed) groups.push(g);
+  });
+  if (!groups.length) return groups;
+  if (now[ADDED_COL]) rec[ADDED_COL] = now[ADDED_COL];   // checked by the office only when the change is accepted
+  const ss = ss_(), data = JSON.stringify({ before: before, after: after }), p = pendingRows_(ss);
+  // sent twice (the answer was lost on the way): one request is enough
+  if (p.rows.some(function (q) { return q['Status'] === WAITING && q['ID No'] === now['ID No'] && q['Data'] === data; })) return groups;
+  const sheet = p.sheet || newPendingSheet_(ss);
+  const no = p.rows.reduce(function (m, q) { return Math.max(m, Number(q['Request No']) || 0); }, 0) + 1;
+  const text = Object.keys(after).filter(function (c) { return after[c] !== before[c]; })
+    .map(function (c) { return c + ': ' + (before[c] || '(blank)') + ' → ' + (after[c] || '(blank)'); }).join('; ');
+  const row = sheet.getLastRow() + 1;
+  if (row > sheet.getMaxRows()) sheet.insertRowAfter(sheet.getMaxRows());
+  sheet.getRange(row, 1, 1, PENDING_COLS.length).setNumberFormat('@')
+    .setValues([[String(no), stamp_(), who.name || 'Not known', now['ID No'] || '', now['Name'], text, WAITING, '', '', '', data].map(plain_)]);
+  return groups;
+}
+
+/** Accept or reject one request. Only the Admin. Returns fresh app data. */
+function decideChange_(no, accept, remarks, login) {
+  const who = who_(login);
+  if (!who.admin) throw new Error('Only the Admin can accept or reject a change.');
+  const lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    const ss = ss_(), p = pendingRows_(ss), status = accept ? ACCEPTED : REJECTED;
+    const q = p.rows.filter(function (x) { return x['Request No'] === String(no); })[0];
+    if (!q) throw new Error('This request was not found. Please refresh.');
+    if (q['Status'] !== WAITING && q['Status'] !== status) throw new Error('This request is already ' + q['Status'].toLowerCase() + '. Please refresh.');
+    if (q['Status'] === WAITING) {
+      if (accept) {
+        const sheet = ss.getSheetByName(DATA_SHEET), t = readTable_(sheet);
+        const headers = sheet.getRange(1, 1, 1, sheet.getLastColumn()).getValues()[0].map(cell_);
+        const people = t.rows.filter(function (r) { return r['ID No'] === q['ID No']; });
+        if (people.length !== 1) throw new Error('ID No ' + q['ID No'] + ' was not found once in the Employee Database. Reject this request.');
+        const after = JSON.parse(q['Data']).after;
+        if (people[0][ADDED_COL]) after[ADDED_COL] = '';
+        Object.keys(after).forEach(function (c) {
+          const i = headers.indexOf(c);
+          if (i < 0) throw new Error('The column ' + c + ' is not in the sheet. Nothing was changed.');
+        });
+        Object.keys(after).forEach(function (c) {
+          const cell = sheet.getRange(people[0]._row, headers.indexOf(c) + 1);
+          if (TEXT_COLUMNS.indexOf(c) >= 0) cell.setNumberFormat('@');
+          cell.setValue(after[c]);
+        });
+      }
+      decided_(p.sheet, q._row, status, who.name, remarks);
+      SpreadsheetApp.flush();
+    }
+  } finally {
+    lock.releaseLock();
+  }
+  return getAppData_();
+}
+
+function stamp_() { return Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'dd-MM-yyyy HH:mm'); }
+
+/** Typed text that begins like a formula stays text. */
+function plain_(v) { v = String(v === null || v === undefined ? '' : v).trim(); return /^[=+\-@']/.test(v) ? ' ' + v : v; }
+
+function decided_(sheet, row, status, by, remarks) {
+  sheet.getRange(row, PENDING_COLS.indexOf('Status') + 1, 1, 4).setNumberFormat('@')
+    .setValues([[status, stamp_(), by, String(remarks || '').slice(0, 200)].map(plain_)]);
+}
+
+function newPendingSheet_(ss) {
+  const sheet = ss.insertSheet(PENDING_SHEET, ss.getSheets().length);
+  sheet.getRange(1, 1, 1, PENDING_COLS.length).setValues([PENDING_COLS]).setFontWeight('bold');
+  sheet.setFrozenRows(1);
+  return sheet;
+}
+
+function pendingRows_(ss) {
+  const sheet = ss.getSheetByName(PENDING_SHEET);
+  return { sheet: sheet, rows: sheet ? readTable_(sheet).rows : [] };
+}
+
+/** Requests for the website: all that wait, and those decided in the last days. */
+function pendingList_(ss) {
+  const day = function (t) { const m = /^(\d\d)-(\d\d)-(\d{4})/.exec(t); return m ? new Date(m[3], m[2] - 1, m[1]).getTime() : 0; };
+  const since = Date.now() - DECIDED_DAYS * 86400000;
+  return pendingRows_(ss).rows.filter(function (q) { return q['Status'] === WAITING || day(q['Decided on']) > since; }).map(function (q) {
+    const d = JSON.parse(q['Data'] || '{}');
+    return { no: q['Request No'], at: q['Sent on'], by: q['Sent by'], id: q['ID No'], name: q['Name'], status: q['Status'],
+             decidedAt: q['Decided on'], decidedBy: q['Decided by'], remarks: q['Remarks'], before: d.before || {}, after: d.after || {} };
+  });
 }
 
 /* ------------------------------------------------------------------ */

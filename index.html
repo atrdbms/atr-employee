@@ -121,6 +121,16 @@
   .fvt tr.rng td:first-child{padding-left:26px}
   .fvt td:first-child,.fvt thead tr:first-child th:first-child{position:sticky;left:0;z-index:1;background:#fff}
   .fvt thead tr:first-child th:first-child,.fvt tfoot td:first-child,.fvt tr.div td:first-child{background:var(--green-50)}
+  /* changes that wait for the Admin */
+  .chg{border:1px solid var(--line);border-left:5px solid var(--gold);border-radius:10px;padding:12px 14px;margin-top:10px}
+  .chg.Accepted{border-left-color:var(--green-600)} .chg.Rejected{border-left-color:var(--danger)}
+  .chg .delrec{max-height:none;margin:8px 0}
+  .chg .delrec th{position:static;cursor:default;width:30%}
+  .chg del{color:var(--muted)} .chg .to{font-weight:700}
+  .chg .warn{color:var(--danger);font-size:13px;margin-top:4px}
+  .chg .acts{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:8px} .chg .acts input{flex:1 1 200px;min-width:0;padding:7px 10px;border:1px solid var(--line);border-radius:8px}
+  @media(max-width:600px){ .chg .acts{justify-content:flex-end} .chg .acts input{flex-basis:100%} }
+  .st.wait{background:#fff3cc;color:#7a5a00;border:0;cursor:pointer}
   @media print{ .placelink{color:inherit;text-decoration:none} .fvpage .tablewrap{max-height:none!important;overflow:visible} .fvpage .card{break-inside:auto} .fvpage td,.fvpage th{white-space:normal;padding:4px 6px} }
   .pager{display:flex;gap:6px;align-items:center;justify-content:flex-end;margin-top:10px}
   .empty{padding:40px;text-align:center;color:var(--muted)}
@@ -263,6 +273,9 @@ const STATUS_COL = 'Duty status', STATUS_FROM = 'Status from', STATUS_NOTE = 'St
 const ON_DUTY = 'On duty', OTHER_REASON = 'Other reason', ON_OD = 'On OD basis', TRAINING = 'Training', RETIRED = 'Retirement from Service', DEATH = 'Death';
 const LEFT_SERVICE = [RETIRED,DEATH];   // the same words are in LiveRecord.gs and LoginLog.gs of atr-dbms, which stop the location record and the login
 const AWAY = ['Medical leave','Maternity leave',ON_OD,TRAINING,'Suspension','Absconding',...LEFT_SERVICE,OTHER_REASON];
+/* Changes to these wait until the Admin accepts them (APPROVAL in Code.gs, which decides; the place includes circle to basecamp). */
+const APPROVAL_TEXT = 'Name, Designation, Place of working (with circle, district, division, range, section, beat and basecamp), Mobile No, Additional incharge and Duty status';
+const APPROVAL_COLS = ['Name','Category',...LEVELS,'Mobile No',ADD_COL,STATUS_COL,STATUS_FROM,STATUS_NOTE];
 const PAGE_SIZE = 25;
 const CHART_COLOR = '#237a45';
 
@@ -301,19 +314,25 @@ function fullPosts(data){
   if(!data) return data;
   onlyMine(data);
   [...(data.everyone||data.employees||[]),...(data.master||[])].forEach(r=>{ r['Designation']=swapPost(FULL_POST,r['Designation']); });
+  (data.pending||[]).forEach(q=>[q.before,q.after].forEach(v=>{ if(v['Designation']) v['Designation']=swapPost(FULL_POST,v['Designation']); }));
   (data.officers||[]).forEach(o=>{ o.desig=swapPost(FULL_POST,o.desig); });
   return data;
 }
 function shortPosts(arg){   // one record or a list of records; anything else is left alone
   if(Array.isArray(arg)) return arg.map(shortPosts);
-  return arg && arg['Designation'] ? {...arg,'Designation':swapPost(POST_CODE,arg['Designation'])} : arg;
+  return arg && arg['Designation'] ? {...arg,'Designation':swapPost(POST_CODE,arg['Designation']),...(arg._base?{_base:shortPosts(arg._base)}:{})} : arg;
 }
+/* The ATR-DBMS login of this browser or phone. The data service asks the login service whether it is the Admin. */
+function atrLogin(){
+  try{ const u=JSON.parse(window.ATRApp?ATRApp.moduleLogin():localStorage.getItem('atrDbmsUser'))||{}; return u.email&&u.token?{ email:u.email, token:u.token }:{}; }catch(e){ return {}; }
+}
+const SIGNED = ['saveEmployee','getAccess','decideChange'];
 async function callApi(key, fn, ...args){
   if (window.MOCK_API) return window.MOCK_API[fn](...args);
   let res;
   if (API_URL) {
     const r = await fetch(API_URL, { method:'POST', headers:{'Content-Type':'text/plain;charset=utf-8'},
-                                     body: JSON.stringify({ action:fn, args, key }) });
+                                     body: JSON.stringify({ action:fn, args, key, ...(SIGNED.includes(fn)?atrLogin():{}) }) });
     if (!r.ok) throw new Error('Server error ' + r.status);
     res = await r.json();
   } else if (window.google && google.script && google.script.run) {
@@ -331,7 +350,7 @@ async function callApi(key, fn, ...args){
 /* ================================================================
    State
    ================================================================ */
-const S = { data:null, cat:null, tab:'dashboard', filters:{}, search:'', homeSearch:'', homeAll:false, places:{status:'Vacant'}, page:1, sort:{col:'Designation',dir:1}, editing:null, imp:null, charts:[] };
+const S = { admin:false, data:null, cat:null, tab:'dashboard', filters:{}, search:'', homeSearch:'', homeAll:false, places:{status:'Vacant'}, page:1, sort:{col:'Designation',dir:1}, editing:null, imp:null, charts:[] };
 
 function esc(s){ return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
 const uniqKeep = a => [...new Set(a.filter(Boolean))];   // keeps the order given
@@ -380,6 +399,7 @@ async function reload(){
     stampHeader();
     render();
     loadMstripes(false);
+    loadAccess();
   }catch(e){
     const app=document.getElementById('app'), m=e.message||String(e);
     if(m==='AUTH'){
@@ -399,6 +419,12 @@ async function reload(){
     }
     app.innerHTML = `<div class="card empty">Could not load data: ${esc(m)}<br><br><button class="btn" onclick="reload()">Try again</button></div>`;
   }
+}
+/* Is this the Admin? Only to show the Accept and Reject buttons: the data service checks it again. */
+async function loadAccess(){
+  if(!S.data.pending) return;   // the data service has no approval yet
+  try{ S.admin=(await api('getAccess')).admin===true; }catch(e){ S.admin=false; }
+  renderChanges(); const n=document.getElementById('approvalnote'); if(n) n.hidden=S.admin;
 }
 function stampHeader(){
   let t='Employee data as on ' + S.data.loadedAt;
@@ -580,6 +606,7 @@ function renderHome(){
     <div class="card empsearch noprint" role="search"><h3><label for="empq">Search employee details</label></h3>
       <input type="search" id="empq" value="${esc(S.homeSearch)}" autocomplete="off" placeholder="Name, mobile number, ID, post or place">
       <div class="hits" id="emphits" aria-live="polite"></div></div>
+    <div id="changes" class="noprint"></div>
     <div class="catgrid">${cats.map(c=>{
       const emps=inService().filter(r=>r['Category']===c);
       const posts=S.data.master.filter(r=>r['Category']===c);
@@ -592,7 +619,59 @@ function renderHome(){
     ${abstractHtml(cats)}`;
   const q=document.getElementById('empq');
   q.oninput=()=>{ S.homeSearch=q.value; S.homeAll=false; renderHits(); };
-  renderHits();
+  renderHits(); renderChanges();
+}
+/* ---------- changes that wait for the Admin ---------- */
+const waitingFor = id => (S.data.pending||[]).filter(q=>q.status==='Waiting' && q.id===id);
+const changedCols = q => APPROVAL_COLS.filter(c=>q.after[c]!==undefined && q.after[c]!==q.before[c]);
+const waitBadge = r => { const n=waitingFor(r['ID No']).length; return n?`<br><button type="button" class="st wait noprint" onclick="openChanges()">Change waiting for Admin</button>`:''; };
+function openChanges(){ goHome(); const el=document.getElementById('changes'); if(el) el.scrollIntoView(); }
+/* What the Admin should know before accepting. stop = it cannot be accepted. */
+function changeNotes(q){
+  const all=everyone(S.data), cur=all.find(r=>r['ID No']===q.id);
+  if(!cur) return { stop:'This employee is no longer in the database.', notes:[] };
+  const rec={...cur,...q.after}, others=all.filter(r=>r['ID No']!==q.id), notes=[];
+  const moved=Object.keys(q.before).filter(c=>String(cur[c]||'')!==q.before[c] && String(cur[c]||'')!==q.after[c]);
+  if(moved.length) notes.push(`The record was changed after this request was sent. Now: ${moved.map(c=>`${c} ${cur[c]||'(blank)'}`).join(', ')}.`);
+  const had=keepsCharge(cur)?addItems(cur[ADD_COL]).map(addParts).filter(Boolean):[];
+  const twice=!keepsCharge(rec)||isHidden(ADD_COL,rec['Category'])?[]:addItems(rec[ADD_COL]).map(addParts).filter(p=>p && !had.some(h=>samePlace(h,p)))
+    .map(p=>{ const r=addHolder(p,others); return r?doubleAdd(p,r):''; }).filter(Boolean);
+  const phone=q.after['Mobile No'] && q.after['Mobile No']!==q.before['Mobile No'] && others.find(r=>r['Mobile No']===q.after['Mobile No']);
+  if(phone) notes.push(`This mobile number is already saved for ${officerText(phone)}.`);
+  const place=mainPlace(rec), officer=place && !isHidden(ADD_COL,rec['Category']) && (q.after['Beat']!==undefined||q.after['Designation']!==undefined) && placeOfficer(place,others);
+  if(officer && !isAway(officer)) notes.push(`${hasOfficer(place,officer)}.`);
+  return { stop:twice.join('; '), notes };
+}
+function renderChanges(){
+  const el=document.getElementById('changes'); if(!el) return;
+  const mine=new Set(S.data.employees.map(r=>r['ID No']));
+  const list=(S.data.pending||[]).filter(q=>S.admin||OWN_AREA.all||mine.has(q.id)), wait=list.filter(q=>q.status==='Waiting'), done=list.filter(q=>q.status!=='Waiting').reverse();
+  if(!list.length){ el.innerHTML=''; return; }
+  const card=q=>{
+    const n=q.status==='Waiting'&&S.admin?changeNotes(q):{ notes:[] }, r=everyone(S.data).find(x=>x['ID No']===q.id);
+    return `<div class="chg ${esc(q.status)}"><b>${esc(q.name)}</b> <span class="muted">ID No ${esc(q.id)}${r?' · '+esc([r['Designation'],exactPlace(r)].filter(Boolean).join(' · ')):''}</span>
+      <div class="delrec"><table>${changedCols(q).map(c=>`<tr><th>${esc(c)}</th><td><del>${esc(q.before[c]||(c===STATUS_COL?ON_DUTY:'(blank)'))}</del> → <span class="to">${esc(q.after[c]||(c===STATUS_COL?ON_DUTY:'(blank)'))}</span></td></tr>`).join('')}</table></div>
+      <div class="muted" style="font-size:12px">Sent on ${esc(q.at)} by ${esc(q.by)}${q.status==='Waiting'?'':`. <b>${esc(q.status)}</b> on ${esc(q.decidedAt)}${q.remarks?': '+esc(q.remarks):''}`}</div>
+      ${n.stop?`<div class="warn">${esc(n.stop)}</div>`:''}${n.notes.map(t=>`<div class="warn">⚠ ${esc(t)}</div>`).join('')}
+      ${q.status==='Waiting'&&S.admin?`<div class="acts"><input type="text" maxlength="200" placeholder="Reason, if rejected (optional)" aria-label="Reason">
+        <button class="btn ghost small" onclick="decideChange('${esc(q.no)}',false,this)">Reject</button><button class="btn small" ${n.stop?'disabled':''} onclick="decideChange('${esc(q.no)}',true,this)">Accept</button></div>`:''}</div>`; };
+  el.innerHTML=`<div class="card" style="margin-bottom:16px"><h3>Changes waiting for the Admin (${wait.length})</h3>
+    ${wait.length?`<div class="muted">${S.admin?'The database changes only when you press Accept.':'The database shows the old details until the Admin accepts.'}</div>${wait.map(card).join('')}`:'<div class="muted">No change is waiting.</div>'}
+    ${done.length?`<details style="margin-top:12px"><summary>Accepted and rejected in the last 15 days (${done.length})</summary>${done.map(card).join('')}</details>`:''}</div>`;
+}
+async function decideChange(no,accept,btn){
+  const box=btn.closest('.acts'), all=box.querySelectorAll('button,input'), was=[...all].map(b=>b.disabled), text=btn.textContent, remarks=box.querySelector('input').value.trim();
+  all.forEach(b=>{ b.disabled=true; }); btn.textContent='Saving…';
+  try{
+    if(accept){   // somebody may have been given the same place meanwhile
+      S.data=await api('getAppData');
+      const q=S.data.pending.find(x=>x.no===no), stop=q&&changeNotes(q).stop;
+      if(stop){ renderChanges(); throw new Error(stop); }
+    }
+    S.data=await api('decideChange',no,accept,remarks);
+    toast(accept?'Accepted. The database is updated':'Rejected. The database is not changed');
+    stampHeader(); render();
+  }catch(e){ toast(/fetch/i.test(e.message)?'No internet. Nothing was changed, try again':e.message||String(e),true); all.forEach((b,i)=>{ b.disabled=was[i]; }); btn.textContent=text; }
 }
 /* Search of all employees, Regular and Outsourcing together. Every word typed must be found in the name, a number,
    the post (full name or code such as FBO) or the place. Matches on the name come first. */
@@ -1057,6 +1136,7 @@ function cellHtml(c,r){
   if(c==='Photo') return v?`<a href="${esc(v)}" target="_blank"><img class="ph" src="${esc(v)}" alt="" loading="lazy"></a>`:`<span class="noph">${esc((r['Name']||'?').charAt(0).toUpperCase())}</span>`;
   if(c===ADD_COL) return addHtml(v);
   if(c===STATUS_COL) return isAway(r)?`<span class="st away">${esc(v)}</span>${[r[STATUS_FROM]&&'from '+r[STATUS_FROM],r[STATUS_NOTE]].filter(Boolean).map(x=>`<br><span class="muted" style="font-size:12px">${esc(x)}</span>`).join('')}`:ON_DUTY;
+  if(c==='Name') return esc(v)+waitBadge(r);
   if(c==='Mobile No' && v) return `<a href="tel:${esc(v)}">${esc(v)}</a>`;
   return esc(v);
 }
@@ -1506,6 +1586,8 @@ function renderForm(){
                 <div class="muted" style="font-size:12px;margin-top:4px" id="photoname">JPG/PNG. Resized automatically and saved to Google Drive.</div></div></div>`:''}
         </div>
       </fieldset>
+      ${isEdit&&S.data.pending?`${waitingFor(e['ID No']).map(q=>`<div class="chg"><b>Already waiting for the Admin:</b> ${changedCols(q).map(c=>`${esc(c)}: ${esc(q.after[c]||(c===STATUS_COL?ON_DUTY:'(blank)'))}`).join('; ')}</div>`).join('')}
+        <div class="muted" id="approvalnote" style="margin:10px 0" ${S.admin?'hidden':''}>Changes to ${APPROVAL_TEXT} are made only after the Admin accepts them. Other changes are saved at once.</div>`:''}
       <div style="display:flex;gap:10px;justify-content:flex-end">
         <button class="btn ghost" type="button" onclick="setTab('records')">Cancel</button>
         <button class="btn" type="button" id="savebtn" onclick="submitForm()">${S.editing?'Update employee':'Save employee'}</button>
@@ -1741,6 +1823,7 @@ async function submitForm(){
   if(Object.keys(errs).length){ Object.entries(errs).forEach(([k,v])=>{ const el=document.querySelector(`[data-err="${k}"]`); if(el) el.textContent=v; }); toast(dup||same?'Duplicate record, not saved. See the highlighted field':'Please correct the highlighted fields',true); return; }
   if(S.editing){ rec._row=S.editing._row; rec['ID No']=S.editing['ID No']; rec['Photo']=S.editing['Photo']||'';
     S.data.headers.filter(c=>isHidden(c)).forEach(c=>rec[c]=S.editing[c]||''); }
+  if(S.editing){ rec._base={}; APPROVAL_COLS.forEach(c=>{ if(S.editing[c]!==undefined) rec._base[c]=S.editing[c]; }); }   // as the form was opened
   if(formPhoto) rec._photoData=formPhoto;
   const btn=document.getElementById('savebtn'); btn.disabled=true; btn.textContent='Saving…';
   try{
@@ -1749,7 +1832,8 @@ async function submitForm(){
       if(taken){ document.querySelector(`[data-err="${ADD_COL}"]`).textContent=taken; throw new Error('Double entry, not saved. See Additional incharge'); }
     }
     S.data=await api('saveEmployee',rec);
-    toast(keptOnPhone?KEPT_MSG:S.editing?'Employee updated':'Employee saved to Google Sheet');
+    const held=!keptOnPhone&&S.data.held||[];
+    toast(keptOnPhone?KEPT_MSG:held.length?`Sent to the Admin for approval: ${held.join(', ')}. Other changes are saved`:S.editing?'Employee updated':'Employee saved to Google Sheet');
     S.editing=null; S.tab='records'; render();
   }catch(e){ toast(e.message||String(e),true); btn.disabled=false; btn.textContent=S.editing?'Update employee':'Save employee'; }
 }

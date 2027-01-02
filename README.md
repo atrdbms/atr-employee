@@ -50,6 +50,11 @@ reading and writing, and it also summarises the M-STrIPES "Patrol details" sheet
    They are kept in one cell, each with its full place and separated by `;`:
    `Bollaram Beat, Chintapally (W) Section, Kollapur Range, Achampet Division; Lingal Section, Lingal Range, Achampet Division`.
    A new employee who is already saved is refused, and the matching record is shown.
+   **Approval by the Admin**: anybody with the passcode can edit, but a change to Name, Designation, Place of working (with Circle, District, Division,
+   Range, Section, Beat and Basecamp), Mobile No, Additional incharge or Duty status (with its date and remarks) waits until the Admin accepts it. The other columns are saved at
+   once. The sheet keeps the old values meanwhile, so the app, the Live Tracker and the login see nothing of it. Waiting changes are on the first page; only the Admin
+   has the **Accept** and **Reject** buttons there, and the Admin's own edits need no approval. The Admin is the person with "Admin" in the Users tab of the
+   ATR-DBMS Login Log (`who_` in `Code.gs` asks the login service). Requests are kept in the tab `Pending changes`, made by the script. Adding and deleting work as before.
 6. **Import / Export**: download a blank Excel format or all records, and add many employees from an .xlsx or CSV file.
    The file is checked before anything is saved. Duplicates (same Employee ID, EPF No or Mobile No, or the same name and
    designation with nothing to tell the two apart) are listed with the record they match and are not added. Rows with a
@@ -73,6 +78,8 @@ reading and writing, and it also summarises the M-STrIPES "Patrol details" sheet
 
 If you change `Code.gs` later, use **Deploy → Manage deployments → Edit (pencil) → Version: New version → Deploy**.
 This keeps the URL the same.
+
+The approval needs one more permission: after pasting `Code.gs`, choose the function `checkLoginService` in the editor, press **Run** and allow it, before the new version is deployed.
 
 ## Notes
 - `getDirectory` in `Code.gs` gives the ATR-DBMS app and the Live Tracker only name, designation, place of working, additional incharge and photo.
